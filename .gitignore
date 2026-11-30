@@ -1,0 +1,4 @@
+__pycache__/
+.venv/
+# Trained models are not submitted (Section 17 of the project description); "python main.py train <model>" and "python main.py pca" make them again.
+artifacts/
