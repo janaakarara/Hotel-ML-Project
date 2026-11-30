@@ -1,4 +1,4 @@
-"""The PCA experiment: the tuned Linear Regression and Random Forest with and without PCA."""
+"""The PCA experiment: the tuned models with and without PCA."""
 import time
 
 import joblib
@@ -15,13 +15,14 @@ from src.preprocessing.pipeline import pipeline
 from src.tuning.train import SCORING
 
 
-def pca():
-    """Both models with the same CV folds, with and without PCA. Only an experiment: the test set is not used and
-    the selected model does not change. Needs the tuned Linear Regression and Random Forest (python main.py train ...)."""
+def pca(names=None):
+    """All models with the same CV folds, with and without PCA. Only an experiment: the test set is not used and
+    the selected model does not change. Needs the tuned models (python main.py train ...)."""
+    names = names or ["linear_regression", "random_forest", "xgboost"]
     train_rows, _ = split()
     X, y = train_rows[INPUTS], train_rows.ADR
     rows = []
-    for name in ["linear_regression", "random_forest"]:
+    for name in names:
         model = joblib.load(ART / f"{name}_tuned.joblib").named_steps["model"]  # the best settings found by training
         for features in ["original", "PCA"]:
             pipe = pipeline(clone(model))
