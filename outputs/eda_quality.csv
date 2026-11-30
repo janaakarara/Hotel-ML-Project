@@ -1,0 +1,8 @@
+rows x columns,79330 x 31
+exact duplicate rows,25902
+bookings with 0 guests,167
+bookings with more than 2 babies,2
+ADR above 1000,1
+stays longer than 24 nights,39
+rows left after cleaning,53239
+"free stays (ADR 0) in them, not used by the models",952
