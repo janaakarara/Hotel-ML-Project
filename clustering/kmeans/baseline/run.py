@@ -1,12 +1,12 @@
 """Untuned (baseline) K-Means for Task C (clustering).
 
-Baseline = KMeans fitted directly on the preprocessed 29-D clustering features
-(h2_clustering_stage5.csv), no PCA and no hyper-parameter search:
+Baseline = KMeans fitted directly on the preprocessed 12-D clustering features
+(h2_clustering_stage5_frequency.csv), no PCA and no hyper-parameter search:
   n_clusters=3 (fixed, same k as the GMM baseline), init='k-means++', n_init=10, max_iter=300, random_state=42.
 
 Data loading, the fixed 10,000-row silhouette sample, the internal metrics and the cluster-profile table are
 imported from clustering/gmm/baseline/run.py, so both baselines are computed by the same code and are directly
-comparable. Metrics are always computed in the original 29-D space. ADR, IsCanceled and the other held-out
+comparable. Metrics are always computed in the original 12-D space. ADR, IsCanceled and the other held-out
 columns are used only afterwards, to describe the clusters.
 
 Usage (from anywhere):
