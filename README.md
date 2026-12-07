@@ -1,8 +1,8 @@
 # Task A: Regression (predict ADR)
 
 This folder predicts the **ADR** (average daily rate: the price per night) of a City Hotel (H2) booking at the
-moment the booking is made. It compares two models (Linear Regression and Random Forest), each in a baseline version (default settings) and a
-tuned version (grid search). The third model of the task is made by a teammate. Each model has its own file and is trained
+moment the booking is made. It compares three models (Linear Regression, Random Forest, and XGBoost), each in a baseline version (default settings) and a
+tuned version (grid search). Each model has its own file and is trained
 by its own command. The full write-up, with the leakage audit, is in [REPORT.md](REPORT.md) (also as `REPORT.pdf`).
 
 - GitHub repository: https://github.com/janaakarara/Hotel-ML-Project
@@ -23,9 +23,10 @@ pip install -r requirements.txt
 | `python main.py analyze` | Data analysis: data quality, summary statistics, leakage evidence and plots |
 | `python main.py train linear_regression` | Trains and saves the baseline and tuned Linear Regression (about 25 seconds) |
 | `python main.py train random_forest` | Trains and saves the baseline and tuned Random Forest (about 8 minutes) |
-| `python main.py compare` | Compares the trained models, picks the best one and draws which inputs matter (train both first) |
-| `python main.py group` | Both models on folds that keep similar bookings together (about 2 minutes; train both first) |
-| `python main.py pca` | Tuned Linear Regression and Random Forest with and without PCA (about 7 minutes; train both first) |
+| `python main.py train xgboost` | Trains and saves the baseline and tuned XGBoost (about 10 minutes) |
+| `python main.py compare` | Compares the trained models, picks the best one and draws which inputs matter (train the models first) |
+| `python main.py group` | Trained models on folds that keep similar bookings together (train the models first) |
+| `python main.py pca` | Tuned models with and without PCA (train the models first) |
 | `python main.py predict 5` | Predicts the ADR of booking number 5 of the test set, next to its real ADR |
 | `python main.py predict file.csv` | Predicts every booking in a CSV file with H2.csv's columns |
 | `python -m unittest` | Checks the data, the features, the preprocessing and the saved model |
@@ -42,6 +43,7 @@ money per night, so lower is better.
 |---|---|---|---|
 | Linear Regression | 13.538 | 13.542 | Ridge, alpha 0.01 |
 | **Random Forest (selected)** | 8.335 | **8.293** | 300 trees, no depth limit, min_samples_leaf 1 |
+| XGBoost | 9.485 | 8.325 | 300 trees, max_depth 8, learning_rate 0.1, subsample 0.8, colsample_bytree 0.8, min_child_weight 1 |
 
 Test set (10,454 bookings, used once per model; the scores are only reported):
 
@@ -51,6 +53,8 @@ Test set (10,454 bookings, used once per model; the scores are only reported):
 | Linear Regression | tuned | 13.382 | 19.829 | 0.747 |
 | Random Forest | baseline | 7.814 | 14.457 | 0.865 |
 | **Random Forest** | **tuned (selected)** | **7.802** | **14.446** | **0.866** |
+| XGBoost | baseline | 9.248 | 14.874 | 0.857 |
+| XGBoost | tuned | 8.011 | 13.682 | 0.879 |
 
 `outputs/<model>_results.csv` also has the spread of the CV MAE over the 5 folds (`cv_MAE_std`) and the error on the rows the
 model learned from (`train_MAE`). With similar bookings kept in the same fold (`outputs/group_check.csv`), the order of the models is
@@ -66,6 +70,7 @@ its scores are in `outputs/<model>_search.csv`.
 |---|---|---|
 | Linear Regression | Ridge, alpha 0.01, 0.1, 1, 10, 100 | 5 |
 | Random Forest | n_estimators 100, 300 × max_depth 20, None × min_samples_leaf 1, 3 | 8 |
+| XGBoost | n_estimators 100, 300 × learning_rate 0.05, 0.1 × max_depth 6, 8 × subsample 0.8, 1.0 × colsample_bytree 0.8 × min_child_weight 1, 3 | 32 |
 
 The `seconds` column of `outputs/<model>_results.csv` is the training time: the 5-fold CV for the baseline,
 the whole grid search for the tuned version.
@@ -99,11 +104,11 @@ pairs of the team, so their folders are not here.
 │   ├── features/            engineering.py (the input columns and the 13 extra features)
 │   ├── preprocessing/       pipeline.py (fill gaps, scale, one 0/1 column per category, then the model)
 │   ├── regression/          one file per model, each with its model and grid: linear_regression.py,
-│   │                        random_forest.py
+│   │                        random_forest.py, xgboost.py, xgboost_stacking.py (extra)
 │   ├── tuning/              train.py (baseline CV, grid search, test score, saving)
 │   ├── evaluation/          compare.py (comparison, selection, feature importance), group_check.py, pca.py (PCA experiment)
 │   └── inference/           predict.py (predictions from the saved selected model)
-├── artifacts/               the 6 trained pipelines (made by train and pca); not submitted
+├── artifacts/               the trained pipelines (made by train and pca); not submitted
 ├── outputs/                 tables and figures: eda_*, <model>_results.csv, <model>_search.csv,
 │                            comparison.csv, group_check.csv, pca_comparison.csv, and the .png figures
 └── tests/                   test_regression.py (python -m unittest)
@@ -124,3 +129,28 @@ pairs of the team, so their folders are not here.
    RequiredCarParkingSpaces, TotalOfSpecialRequests. A test checks that none of them is an input.
 5. **Models** (`src/regression/`): only Linear Regression learns log(1 + ADR); its tuned version is Ridge. All
    random parts use the seed 42 from `config.yaml`, so every run gives the same numbers.
+
+## Extras
+
+### XGBoost Stacking (`src/regression/xgboost_stacking.py`)
+
+An optional ensemble experiment kept separate from the three core models. It stacks three diverse XGBoost base learners using `StackingRegressor(cv=3)`:
+
+- `xgb_mse`: 300 trees, `max_depth=8`, `learning_rate=0.1`, `subsample=0.8`, `colsample_bytree=0.8`
+- `xgb_mae`: 300 trees, `max_depth=8`, `learning_rate=0.08`, `objective="reg:absoluteerror"`, `subsample=0.8`, `colsample_bytree=0.8`
+- `xgb_deep_reg`: 300 trees, `max_depth=10`, `learning_rate=0.05`, `subsample=0.8`, `colsample_bytree=0.7`, `min_child_weight=5`, `reg_alpha=1.0`, `reg_lambda=2.0`
+
+Run it with:
+
+```powershell
+python main.py train xgboost_stacking
+```
+
+Tuning (`GridSearchCV`, 5-fold CV on the training set) compares 3 meta-learners: `Ridge(alpha=1.0)`, `Ridge(alpha=100.0)`, and `HuberRegressor(max_iter=500)`:
+
+| Version | Meta-learner | CV MAE | CV RMSE | CV R² | Test MAE | Test RMSE | Test R² | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| baseline | Ridge (`alpha=1.0`) | 8.176 | **14.064** | **0.874** | 7.854 | **13.495** | **0.883** | 240.8 |
+| **tuned** | **`HuberRegressor` (`max_iter=500`)** | **8.169** | 14.087 | 0.873 | **7.852** | 13.541 | 0.882 | 1269.9 |
+
+`HuberRegressor` achieves the lowest CV MAE (**8.169**) across all models in the repository because its loss limits the impact of large residual outliers when blending the three XGBoost predictions.
