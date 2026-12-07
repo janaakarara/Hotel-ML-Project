@@ -42,8 +42,9 @@ def _importances(pipe, train_rows):
     model = getattr(pipe["model"], "regressor_", pipe["model"])  # Linear Regression is inside the log wrapper
     if hasattr(model, "coef_"):
         return abs(model.coef_) * pipe[:2].transform(train_rows[INPUTS]).std(axis=0)
-    if hasattr(model, "estimators_"):
+    if hasattr(model, "final_estimator_") and hasattr(model, "estimators_"):
         # StackingRegressor: weight each base estimator's importances by its meta-model weight.
+        # Random Forest also has estimators_, so final_estimator_ is what tells the two apart.
         meta_coef = getattr(model.final_estimator_, "coef_", None)
         base_weights = abs(meta_coef[:len(model.estimators_)]) if meta_coef is not None else [1.0] * len(model.estimators_)
         total = sum(base_weights) or 1.0
