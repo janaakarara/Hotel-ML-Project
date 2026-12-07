@@ -37,17 +37,29 @@ def compare(names):
           f"Test: MAE {best.test_MAE:.3f}, RMSE {best.test_RMSE:.3f}, R2 {best.test_R2:.3f}")
 
 
+def _importances(pipe, train_rows):
+    """Extract per-feature importance values from a fitted pipeline (linear, tree, or stacking)."""
+    model = getattr(pipe["model"], "regressor_", pipe["model"])  # Linear Regression is inside the log wrapper
+    if hasattr(model, "coef_"):
+        return abs(model.coef_) * pipe[:2].transform(train_rows[INPUTS]).std(axis=0)
+    if hasattr(model, "estimators_"):
+        # StackingRegressor: weight each base estimator's importances by its meta-model weight.
+        meta_coef = getattr(model.final_estimator_, "coef_", None)
+        base_weights = abs(meta_coef[:len(model.estimators_)]) if meta_coef is not None else [1.0] * len(model.estimators_)
+        total = sum(base_weights) or 1.0
+        return sum((w / total) * est.feature_importances_ for w, est in zip(base_weights, model.estimators_))
+    return model.feature_importances_
+
+
 def importance(names):
     """The 10 inputs that matter most to each model. Linear Regression: the size of the weight x the spread of the
     column, so a rare category with a big weight does not look important. The trees: the model's own importances."""
     train_rows, _ = split()
-    _, ax = plt.subplots(len(names), 2, figsize=(14, 4 * len(names)))
+    _, ax = plt.subplots(len(names), 2, figsize=(14, 4 * len(names)), squeeze=False)
     for i, name in enumerate(names):
         for j, version in enumerate(["baseline", "tuned"]):
             pipe = joblib.load(ART / f"{name}_{version}.joblib")
-            model = getattr(pipe["model"], "regressor_", pipe["model"])  # Linear Regression is inside the log wrapper
-            values = (abs(model.coef_) * pipe[:2].transform(train_rows[INPUTS]).std(axis=0)
-                      if hasattr(model, "coef_") else model.feature_importances_)
+            values = _importances(pipe, train_rows)
             columns = [column.split("__")[1] for column in pipe["prep"].get_feature_names_out()]
             pd.Series(values, index=columns).nlargest(10)[::-1].plot.barh(ax=ax[i, j], title=f"{name} ({version})")
     save("feature_importance.png")
