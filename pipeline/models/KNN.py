@@ -446,7 +446,7 @@ def main() -> None:
         threshold,
     )
     
-    joblib.dump(tuned, out / "knn_classifier.joblib", compress=3)
+    joblib.dump(tuned, out / "knn_classifier_tuned.joblib", compress=3)
     joblib.dump(baseline, out / "knn_classifier_baseline.joblib", compress=3) 
 
     print("\n=== KNN results ===")

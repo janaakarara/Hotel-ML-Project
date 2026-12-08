@@ -307,13 +307,13 @@ def main() -> None:
         print(f"\n[{1 if config == 'baseline' else 2}/2] Random Forest {config} ...")
         model = build_pipeline(X_train, config)
         cv_summary, fold_history = cv_metrics(model, X_train, y_train, cv)
-        for row in fold_history:
-            history_rows.append({
-                "model": MODEL_NAME,
-                "config": config,
-                "phase": "cross_validation",
-                **row,
-            })
+        # for row in fold_history:
+        #     history_rows.append({
+        #         "model": MODEL_NAME,
+        #         "config": config,
+        #         "phase": "cross_validation",
+        #         **row,
+        #     })
 
         if config == "tuned":
             search_started = time.perf_counter()
@@ -333,7 +333,7 @@ def main() -> None:
                 "model": MODEL_NAME,
                 "config": config,
                 "phase": "threshold_selection",
-                "fold": "",
+                # "fold": "",
                 "threshold": tuned_threshold,
                 "precision": oof_precision,
                 "recall": oof_recall,
@@ -357,7 +357,7 @@ def main() -> None:
         result_rows.append({
             "task": "classification",
             "model": MODEL_NAME,
-            "config": config,
+            
             "params": params,
             "selection_metric": (
                 ""
