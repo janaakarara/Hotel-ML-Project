@@ -53,6 +53,25 @@ TUNED_PARAMS = {
     "n_jobs": -1,
     "verbose": 0,
 }
+FOREST_PARAM_NAMES = (
+    "bootstrap",
+    "ccp_alpha",
+    "class_weight",
+    "criterion",
+    "max_depth",
+    "max_features",
+    "max_leaf_nodes",
+    "max_samples",
+    "min_impurity_decrease",
+    "min_samples_leaf",
+    "min_samples_split",
+    "min_weight_fraction_leaf",
+    "monotonic_cst",
+    "n_estimators",
+    "oob_score",
+    "random_state",
+    "warm_start",
+)
 
 
 def build_pipeline(
@@ -98,27 +117,12 @@ def build_pipeline(
     ])
 
 
-def all_params(model: Pipeline, config: str, threshold: float) -> dict:
-    return {
-        **model.get_params(deep=True),
-        "config": config,
-        "test_size": TEST_SIZE,
-        "cv_folds": get_cv().n_splits,
-        "random_state": RANDOM_STATE,
-        "decision_threshold": threshold,
-        "threshold_mode": THRESHOLD_MODE if config == "tuned" else None,
-        "target_precision": (
-            TARGET_PRECISION
-            if config == "tuned" and THRESHOLD_MODE == "precision_target"
-            else None
-        ),
+def serialize_params(model: Pipeline) -> str:
+    classifier_params = model.named_steps["classifier"].get_params()
+    model_params = {
+        name: classifier_params[name] for name in FOREST_PARAM_NAMES
     }
-
-
-def serialize_params(model: Pipeline, config: str, threshold: float) -> str:
-    return json.dumps(
-        all_params(model, config, threshold), sort_keys=True, default=str
-    )
+    return json.dumps(model_params, sort_keys=True, default=str)
 
 
 def cv_metrics(model: Pipeline, X, y, cv) -> tuple[dict, list[dict]]:
@@ -350,7 +354,7 @@ def main() -> None:
         metrics, prediction, probability = test_metrics(
             model, X_test, y_test, threshold
         )
-        params = serialize_params(model, config, threshold)
+        params = serialize_params(model)
         for row in history_rows:
             if row["config"] == config:
                 row["params"] = params
@@ -391,7 +395,7 @@ def main() -> None:
         json.dumps(
             {
                 "best_params": json.loads(result_rows[1]["params"]),
-                "tuned_configuration": TUNED_PARAMS,
+                "decision_threshold": tuned_threshold,
                 "threshold_mode": THRESHOLD_MODE,
                 "target_precision": (
                     TARGET_PRECISION
@@ -399,7 +403,7 @@ def main() -> None:
                     else None
                 ),
                 "cv_folds": cv.n_splits,
-                "random_state": RANDOM_STATE,
+                "test_size": TEST_SIZE,
             },
             indent=2,
             default=str,

@@ -1,157 +1,29 @@
 {
   "best_params": {
-    "classifier": "RandomForestClassifier(class_weight={0: 1.0, 1: 2.5}, min_samples_leaf=2,\n                       n_estimators=500, n_jobs=-1, random_state=42)",
-    "classifier__bootstrap": true,
-    "classifier__ccp_alpha": 0.0,
-    "classifier__class_weight": {
-      "0": 1.0,
-      "1": 2.5
-    },
-    "classifier__criterion": "gini",
-    "classifier__max_depth": null,
-    "classifier__max_features": "sqrt",
-    "classifier__max_leaf_nodes": null,
-    "classifier__max_samples": null,
-    "classifier__min_impurity_decrease": 0.0,
-    "classifier__min_samples_leaf": 2,
-    "classifier__min_samples_split": 2,
-    "classifier__min_weight_fraction_leaf": 0.0,
-    "classifier__monotonic_cst": null,
-    "classifier__n_estimators": 500,
-    "classifier__n_jobs": -1,
-    "classifier__oob_score": false,
-    "classifier__random_state": 42,
-    "classifier__verbose": 0,
-    "classifier__warm_start": false,
-    "config": "tuned",
-    "cv_folds": 5,
-    "decision_threshold": 0.5757284487387132,
-    "memory": null,
-    "preprocessor": "ColumnTransformer(transformers=[('numeric',\n                                 Pipeline(steps=[('imputer',\n                                                  SimpleImputer(strategy='median'))]),\n                                 ['LeadTime', 'ArrivalDateYear',\n                                  'ArrivalDateWeekNumber',\n                                  'ArrivalDateDayOfMonth',\n                                  'StaysInWeekendNights', 'StaysInWeekNights',\n                                  'Adults', 'Children', 'Babies',\n                                  'IsRepeatedGuest', 'PreviousCancellations',\n                                  'PreviousBookingsNotCanceled',\n                                  'BookingChanges', 'DaysInWaitingList', 'ADR',\n                                  'TotalOfSpecialRequests']),\n                                ('categorical',\n                                 Pipeline(steps=[('imputer',\n                                                  SimpleImputer(strategy='most_frequent')),\n                                                 ('onehot',\n                                                  OneHotEncoder(handle_unknown='ignore'))]),\n                                 ['ArrivalDateMonth', 'Meal', 'Country',\n                                  'MarketSegment', 'DistributionChannel',\n                                  'ReservedRoomType', 'AssignedRoomType',\n                                  'DepositType', 'Agent', 'Company',\n                                  'CustomerType'])])",
-    "preprocessor__categorical": "Pipeline(steps=[('imputer', SimpleImputer(strategy='most_frequent')),\n                ('onehot', OneHotEncoder(handle_unknown='ignore'))])",
-    "preprocessor__categorical__imputer": "SimpleImputer(strategy='most_frequent')",
-    "preprocessor__categorical__imputer__add_indicator": false,
-    "preprocessor__categorical__imputer__copy": true,
-    "preprocessor__categorical__imputer__fill_value": null,
-    "preprocessor__categorical__imputer__keep_empty_features": false,
-    "preprocessor__categorical__imputer__missing_values": NaN,
-    "preprocessor__categorical__imputer__strategy": "most_frequent",
-    "preprocessor__categorical__memory": null,
-    "preprocessor__categorical__onehot": "OneHotEncoder(handle_unknown='ignore')",
-    "preprocessor__categorical__onehot__categories": "auto",
-    "preprocessor__categorical__onehot__drop": null,
-    "preprocessor__categorical__onehot__dtype": "<class 'numpy.float64'>",
-    "preprocessor__categorical__onehot__feature_name_combiner": "concat",
-    "preprocessor__categorical__onehot__handle_unknown": "ignore",
-    "preprocessor__categorical__onehot__max_categories": null,
-    "preprocessor__categorical__onehot__min_frequency": null,
-    "preprocessor__categorical__onehot__sparse_output": true,
-    "preprocessor__categorical__steps": [
-      [
-        "imputer",
-        "SimpleImputer(strategy='most_frequent')"
-      ],
-      [
-        "onehot",
-        "OneHotEncoder(handle_unknown='ignore')"
-      ]
-    ],
-    "preprocessor__categorical__transform_input": null,
-    "preprocessor__categorical__verbose": false,
-    "preprocessor__n_jobs": null,
-    "preprocessor__numeric": "Pipeline(steps=[('imputer', SimpleImputer(strategy='median'))])",
-    "preprocessor__numeric__imputer": "SimpleImputer(strategy='median')",
-    "preprocessor__numeric__imputer__add_indicator": false,
-    "preprocessor__numeric__imputer__copy": true,
-    "preprocessor__numeric__imputer__fill_value": null,
-    "preprocessor__numeric__imputer__keep_empty_features": false,
-    "preprocessor__numeric__imputer__missing_values": NaN,
-    "preprocessor__numeric__imputer__strategy": "median",
-    "preprocessor__numeric__memory": null,
-    "preprocessor__numeric__steps": [
-      [
-        "imputer",
-        "SimpleImputer(strategy='median')"
-      ]
-    ],
-    "preprocessor__numeric__transform_input": null,
-    "preprocessor__numeric__verbose": false,
-    "preprocessor__remainder": "drop",
-    "preprocessor__sparse_threshold": 0.3,
-    "preprocessor__transformer_weights": null,
-    "preprocessor__transformers": [
-      [
-        "numeric",
-        "Pipeline(steps=[('imputer', SimpleImputer(strategy='median'))])",
-        [
-          "LeadTime",
-          "ArrivalDateYear",
-          "ArrivalDateWeekNumber",
-          "ArrivalDateDayOfMonth",
-          "StaysInWeekendNights",
-          "StaysInWeekNights",
-          "Adults",
-          "Children",
-          "Babies",
-          "IsRepeatedGuest",
-          "PreviousCancellations",
-          "PreviousBookingsNotCanceled",
-          "BookingChanges",
-          "DaysInWaitingList",
-          "ADR",
-          "TotalOfSpecialRequests"
-        ]
-      ],
-      [
-        "categorical",
-        "Pipeline(steps=[('imputer', SimpleImputer(strategy='most_frequent')),\n                ('onehot', OneHotEncoder(handle_unknown='ignore'))])",
-        [
-          "ArrivalDateMonth",
-          "Meal",
-          "Country",
-          "MarketSegment",
-          "DistributionChannel",
-          "ReservedRoomType",
-          "AssignedRoomType",
-          "DepositType",
-          "Agent",
-          "Company",
-          "CustomerType"
-        ]
-      ]
-    ],
-    "preprocessor__verbose": false,
-    "preprocessor__verbose_feature_names_out": true,
-    "random_state": 42,
-    "steps": [
-      [
-        "preprocessor",
-        "ColumnTransformer(transformers=[('numeric',\n                                 Pipeline(steps=[('imputer',\n                                                  SimpleImputer(strategy='median'))]),\n                                 ['LeadTime', 'ArrivalDateYear',\n                                  'ArrivalDateWeekNumber',\n                                  'ArrivalDateDayOfMonth',\n                                  'StaysInWeekendNights', 'StaysInWeekNights',\n                                  'Adults', 'Children', 'Babies',\n                                  'IsRepeatedGuest', 'PreviousCancellations',\n                                  'PreviousBookingsNotCanceled',\n                                  'BookingChanges', 'DaysInWaitingList', 'ADR',\n                                  'TotalOfSpecialRequests']),\n                                ('categorical',\n                                 Pipeline(steps=[('imputer',\n                                                  SimpleImputer(strategy='most_frequent')),\n                                                 ('onehot',\n                                                  OneHotEncoder(handle_unknown='ignore'))]),\n                                 ['ArrivalDateMonth', 'Meal', 'Country',\n                                  'MarketSegment', 'DistributionChannel',\n                                  'ReservedRoomType', 'AssignedRoomType',\n                                  'DepositType', 'Agent', 'Company',\n                                  'CustomerType'])])"
-      ],
-      [
-        "classifier",
-        "RandomForestClassifier(class_weight={0: 1.0, 1: 2.5}, min_samples_leaf=2,\n                       n_estimators=500, n_jobs=-1, random_state=42)"
-      ]
-    ],
-    "target_precision": null,
-    "test_size": 0.2,
-    "threshold_mode": "equal",
-    "transform_input": null,
-    "verbose": false
-  },
-  "tuned_configuration": {
+    "bootstrap": true,
+    "ccp_alpha": 0.0,
     "class_weight": {
       "0": 1.0,
       "1": 2.5
     },
-    "max_features": "sqrt",
+    "criterion": "gini",
     "max_depth": null,
+    "max_features": "sqrt",
+    "max_leaf_nodes": null,
+    "max_samples": null,
+    "min_impurity_decrease": 0.0,
     "min_samples_leaf": 2,
-    "n_jobs": -1,
-    "verbose": 0
+    "min_samples_split": 2,
+    "min_weight_fraction_leaf": 0.0,
+    "monotonic_cst": null,
+    "n_estimators": 500,
+    "oob_score": false,
+    "random_state": 42,
+    "warm_start": false
   },
+  "decision_threshold": 0.5757284487387132,
   "threshold_mode": "equal",
   "target_precision": null,
   "cv_folds": 5,
-  "random_state": 42
+  "test_size": 0.2
 }
