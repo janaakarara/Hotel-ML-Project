@@ -1,11 +1,14 @@
 from __future__ import annotations
+
 import json
-from pathlib import Path
 import sys
+import time
+from pathlib import Path
+
+import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -17,351 +20,479 @@ from sklearn.metrics import (
     RocCurveDisplay,
     accuracy_score,
     average_precision_score,
-    classification_report,
     confusion_matrix,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import (
-    StratifiedKFold,
-    cross_validate,
-    train_test_split,
-)
+from sklearn.model_selection import cross_val_predict, cross_validate
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from config import ARTIFACTS_DIR, DATA_FILE, RANDOM_STATE, TARGET_CLASSIFICATION
-from pipeline.preprocess import preprocess
 
+from config import ARTIFACTS_DIR, RANDOM_STATE, TARGET_CLASSIFICATION
+from pipeline.data import SCORING, get_cv, load_data, split_data
 
-TEST_SIZE = 0.20
-CV_FOLDS = 5
+MODEL_NAME = "RandomForest"
+OUTPUT_DIR = ROOT / ARTIFACTS_DIR / "classification" / "random_forest_2.0"
 N_ESTIMATORS = 500
-MODEL_NAME = "random_forest_classifier1.0"
+TEST_SIZE = 0.20
+THRESHOLD_MODE = "equal"
+TARGET_PRECISION = 0.75
+
+TUNED_PARAMS = {
+    "class_weight": {0: 1.0, 1: 2.5} ,
+    "max_features": "sqrt",
+    "max_depth": None,
+    "min_samples_leaf": 2,
+    "n_jobs": -1,
+    "verbose": 0,
+}
 
 
-def build_model_pipeline(
-    numeric_features: list[str], categorical_features: list[str]
+def build_pipeline(
+    X: pd.DataFrame, config: str = "baseline"
 ) -> Pipeline:
-    numeric_pipeline = Pipeline(
-        steps=[("imputer", SimpleImputer(strategy="median"))]
-    )
-    categorical_pipeline = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("onehot", OneHotEncoder(handle_unknown="ignore")),
-        ]
-    )
+    numeric_features = X.select_dtypes(include="number").columns.tolist()
+    categorical_features = X.select_dtypes(exclude="number").columns.tolist()
     preprocessor = ColumnTransformer(
         transformers=[
-            ("numeric", numeric_pipeline, numeric_features),
-            ("categorical", categorical_pipeline, categorical_features),
+            (
+                "numeric",
+                Pipeline([("imputer", SimpleImputer(strategy="median"))]),
+                numeric_features,
+            ),
+            (
+                "categorical",
+                Pipeline([
+                    ("imputer", SimpleImputer(strategy="most_frequent")),
+                    ("onehot", OneHotEncoder(handle_unknown="ignore")),
+                ]),
+                categorical_features,
+            ),
         ]
     )
-    classifier = RandomForestClassifier(
-        n_estimators=N_ESTIMATORS,
-        random_state=RANDOM_STATE,
-        n_jobs=1,
-        class_weight="balanced",
-        verbose=2,
-    )
-    return Pipeline(
-        steps=[
-            ("preprocessor", preprocessor),
-            ("classifier", classifier),
-        ]
-    )
+    classifier_params = {
+        "n_estimators": N_ESTIMATORS,
+        "random_state": RANDOM_STATE,
+    }
+    if config == "baseline":
+        classifier_params.update(
+            n_jobs=1,
+            class_weight="balanced",
+            verbose=2,
+        )
+    elif config == "tuned":
+        classifier_params.update(TUNED_PARAMS)
+    else:
+        raise ValueError(f"Unknown Random Forest config: {config!r}")
+
+    return Pipeline([
+        ("preprocessor", preprocessor),
+        ("classifier", RandomForestClassifier(**classifier_params)),
+    ])
 
 
-def compute_metrics(
-    y_true: pd.Series, y_pred: np.ndarray, y_probability: np.ndarray
-) -> dict[str, float | list[int]]:
+def all_params(model: Pipeline, config: str, threshold: float) -> dict:
     return {
-        "accuracy": float(accuracy_score(y_true, y_pred)),
-        "precision": float(precision_score(y_true, y_pred, zero_division=0)),
-        "recall": float(recall_score(y_true, y_pred, zero_division=0)),
-        "f1_score": float(f1_score(y_true, y_pred, zero_division=0)),
-        "roc_auc": float(roc_auc_score(y_true, y_probability)),
-        "pr_auc": float(average_precision_score(y_true, y_probability)),
-        "confusion_matrix": confusion_matrix(y_true, y_pred).tolist(),
+        **model.get_params(deep=True),
+        "config": config,
+        "test_size": TEST_SIZE,
+        "cv_folds": get_cv().n_splits,
+        "random_state": RANDOM_STATE,
+        "decision_threshold": threshold,
+        "threshold_mode": THRESHOLD_MODE if config == "tuned" else None,
+        "target_precision": (
+            TARGET_PRECISION
+            if config == "tuned" and THRESHOLD_MODE == "precision_target"
+            else None
+        ),
     }
 
 
+def serialize_params(model: Pipeline, config: str, threshold: float) -> str:
+    return json.dumps(
+        all_params(model, config, threshold), sort_keys=True, default=str
+    )
+
+
+def cv_metrics(model: Pipeline, X, y, cv) -> tuple[dict, list[dict]]:
+    scores = cross_validate(
+        model,
+        X,
+        y,
+        cv=cv,
+        scoring=SCORING,
+        n_jobs=1,
+        return_train_score=False,
+    )
+    summary = {}
+    history = []
+    for metric_name in SCORING:
+        fold_scores = scores[f"test_{metric_name}"]
+        summary[f"cv_{metric_name}_mean"] = float(fold_scores.mean())
+        summary[f"cv_{metric_name}_std"] = float(fold_scores.std())
+    for fold_index in range(len(scores["test_accuracy"])):
+        history.append({
+            "fold": fold_index + 1,
+            "fit_time_s": float(scores["fit_time"][fold_index]),
+            "score_time_s": float(scores["score_time"][fold_index]),
+            **{
+                f"cv_{metric_name}": float(
+                    scores[f"test_{metric_name}"][fold_index]
+                )
+                for metric_name in SCORING
+            },
+        })
+    return summary, history
+
+
+def test_metrics(model: Pipeline, X, y, threshold: float):
+    probability = model.predict_proba(X)[:, 1]
+    prediction = (probability >= threshold).astype(int)
+    metrics = {
+        "test_accuracy": accuracy_score(y, prediction),
+        "test_precision": precision_score(y, prediction, zero_division=0),
+        "test_recall": recall_score(y, prediction, zero_division=0),
+        "test_f1": f1_score(y, prediction, zero_division=0),
+        "test_roc_auc": roc_auc_score(y, probability),
+        "test_pr_auc": average_precision_score(y, probability),
+    }
+    return {name: float(value) for name, value in metrics.items()}, prediction, probability
+
+
+def choose_threshold(y_true, probability) -> tuple[float, float, float]:
+    precision, recall, thresholds = precision_recall_curve(y_true, probability)
+    precision, recall = precision[:-1], recall[:-1]
+
+    if THRESHOLD_MODE == "equal":
+        index = int(np.argmin(np.abs(precision - recall)))
+    elif THRESHOLD_MODE == "precision_target":
+        eligible = np.flatnonzero(precision >= TARGET_PRECISION)
+        index = int(eligible[0]) if len(eligible) else int(np.argmax(precision))
+    else:
+        raise ValueError(f"Unknown THRESHOLD_MODE: {THRESHOLD_MODE!r}")
+
+    return (
+        float(thresholds[index]),
+        float(precision[index]),
+        float(recall[index]),
+    )
+
+
+def save_results(rows: list[dict], path: Path) -> None:
+    new = pd.DataFrame(rows)
+    if path.exists():
+        old = pd.read_csv(path)
+        old = old[old["model"] != MODEL_NAME]
+        new = pd.concat([old, new], ignore_index=True)
+    new.to_csv(path, index=False, float_format="%.4f")
+
+
+def save_cv_history(rows: list[dict], path: Path) -> None:
+    pd.DataFrame(rows).to_csv(path, index=False, float_format="%.6f")
+
+
+def save_plots(out: Path, y_test, results: dict, threshold: float) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+    for ax, (label, result) in zip(axes, results.items()):
+        ConfusionMatrixDisplay.from_predictions(
+            y_test,
+            result["pred"],
+            display_labels=["Not canceled", "Canceled"],
+            ax=ax,
+            colorbar=False,
+        )
+        ax.set_title(f"Random Forest {label} - confusion matrix")
+    fig.tight_layout()
+    fig.savefig(out / "random_forest_confusion_matrices.png", dpi=150)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(6, 5))
+    for label, result in results.items():
+        RocCurveDisplay.from_predictions(
+            y_test, result["proba"], name=f"Random Forest {label}", ax=ax
+        )
+    ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
+    ax.set_title("Random Forest ROC curve")
+    fig.tight_layout()
+    fig.savefig(out / "random_forest_roc_curve.png", dpi=150)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(7, 5.5))
+    for label, result in results.items():
+        PrecisionRecallDisplay.from_predictions(
+            y_test, result["proba"], name=f"Random Forest {label}", ax=ax
+        )
+    tuned_probability = results["tuned"]["proba"]
+    threshold_points = [
+        ("threshold 0.50", tuned_probability >= 0.5),
+        (f"{THRESHOLD_MODE} threshold {threshold:.2f}", tuned_probability >= threshold),
+    ]
+    for label, prediction in threshold_points:
+        ax.scatter(
+            recall_score(y_test, prediction),
+            precision_score(y_test, prediction, zero_division=0),
+            s=60,
+            zorder=3,
+            label=label,
+        )
+    cancellation_rate = float(np.mean(y_test))
+    ax.axhline(
+        cancellation_rate,
+        color="k",
+        linestyle="--",
+        alpha=0.4,
+        label=f"random guess ({cancellation_rate:.2f})",
+    )
+    ax.set_title("Random Forest precision-recall curve")
+    ax.legend(loc="upper right")
+    fig.tight_layout()
+    fig.savefig(out / "random_forest_pr_curve.png", dpi=150)
+    plt.close(fig)
+
+
 def save_feature_importance(
-    artifacts_dir: Path,
-    model: Pipeline,
-    numeric_features: list[str],
-    categorical_features: list[str],
-) -> Path:
+    out: Path, model: Pipeline, config: str
+) -> None:
     preprocessor = model.named_steps["preprocessor"]
     classifier = model.named_steps["classifier"]
-    numeric_slice = preprocessor.output_indices_["numeric"]
-    categorical_slice = preprocessor.output_indices_["categorical"]
     importances = classifier.feature_importances_
-    feature_importance: dict[str, float] = {}
-
-    for position, name in enumerate(numeric_features):
-        feature_importance[name] = float(importances[numeric_slice][position])
-
-    encoder = preprocessor.named_transformers_["categorical"].named_steps[
-        "onehot"
-    ]
-    categorical_importances = importances[categorical_slice]
-    offset = 0
-    for name, categories in zip(
-        categorical_features, encoder.categories_, strict=True
-    ):
-        width = len(categories)
-        feature_importance[name] = float(
-            categorical_importances[offset : offset + width].sum()
-        )
-        offset += width
-
+    feature_names = preprocessor.get_feature_names_out()
     table = (
-        pd.DataFrame(
-            {
-                "feature": list(feature_importance.keys()),
-                "importance": list(feature_importance.values()),
-            }
-        )
+        pd.DataFrame({"feature": feature_names, "importance": importances})
+        .assign(feature=lambda frame: frame["feature"].str.replace(
+            r"^(numeric|categorical)__", "", regex=True
+        ))
         .sort_values("importance", ascending=False)
         .reset_index(drop=True)
     )
-    csv_path = artifacts_dir / f"{MODEL_NAME}_feature_importance.csv"
-    table.to_csv(csv_path, index=False)
-
+    table.to_csv(out / f"random_forest_{config}_feature_importance.csv", index=False)
     plot_data = table.head(20).sort_values("importance")
     fig, ax = plt.subplots(figsize=(10, max(6, 0.35 * len(plot_data))))
     ax.barh(plot_data["feature"], plot_data["importance"], color="steelblue")
-    ax.set_title("Random Forest Feature Importance (Top 20)")
+    ax.set_title(f"Random Forest {config} feature importance (top 20)")
     ax.set_xlabel("Mean decrease in impurity")
     ax.grid(axis="x", linestyle="--", alpha=0.4)
     fig.tight_layout()
     fig.savefig(
-        artifacts_dir / f"{MODEL_NAME}_feature_importance.png",
+        out / f"random_forest_{config}_feature_importance.png",
         dpi=150,
         bbox_inches="tight",
     )
     plt.close(fig)
-    return csv_path
 
 
 def main() -> None:
-    artifacts_dir = Path(ARTIFACTS_DIR)
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    X, y = load_data()
+    X_train, X_test, y_train, y_test = split_data(X, y)
+    cv = get_cv()
+    print(f"Rows: {len(X):,} | features: {X.shape[1]} | cancel rate: {y.mean():.2%}")
+    print(f"Train: {len(X_train):,} | Test: {len(X_test):,}")
 
-    raw = pd.read_csv(DATA_FILE)
-    processed, preprocess_summary = preprocess(raw)
+    history_rows = []
+    result_rows = []
+    test_results = {}
+    fitted_models = {}
+    tuned_threshold = 0.5
+    tuned_search_time = 0.0
 
-    if TARGET_CLASSIFICATION not in processed.columns:
-        raise ValueError(
-            f"Target column {TARGET_CLASSIFICATION!r} not found "
-            "after preprocessing"
+    for config in ("baseline", "tuned"):
+        print(f"\n[{1 if config == 'baseline' else 2}/2] Random Forest {config} ...")
+        model = build_pipeline(X_train, config)
+        cv_summary, fold_history = cv_metrics(model, X_train, y_train, cv)
+        for row in fold_history:
+            history_rows.append({
+                "model": MODEL_NAME,
+                "config": config,
+                "phase": "cross_validation",
+                **row,
+            })
+
+        if config == "tuned":
+            search_started = time.perf_counter()
+            oof_probability = cross_val_predict(
+                model,
+                X_train,
+                y_train,
+                cv=cv,
+                method="predict_proba",
+                n_jobs=-1,
+            )[:, 1]
+            tuned_threshold, oof_precision, oof_recall = choose_threshold(
+                y_train, oof_probability
+            )
+            tuned_search_time = time.perf_counter() - search_started
+            history_rows.append({
+                "model": MODEL_NAME,
+                "config": config,
+                "phase": "threshold_selection",
+                "fold": "",
+                "threshold": tuned_threshold,
+                "precision": oof_precision,
+                "recall": oof_recall,
+            })
+            print(
+                f"  OOF threshold = {tuned_threshold:.4f} | "
+                f"precision = {oof_precision:.4f} | recall = {oof_recall:.4f}"
+            )
+
+        fit_started = time.perf_counter()
+        model.fit(X_train, y_train)
+        fit_time = time.perf_counter() - fit_started
+        threshold = 0.5 if config == "baseline" else tuned_threshold
+        metrics, prediction, probability = test_metrics(
+            model, X_test, y_test, threshold
         )
-
-    features = processed.drop(columns=[TARGET_CLASSIFICATION])
-    target = processed[TARGET_CLASSIFICATION]
-    if target.isna().any():
-        raise ValueError(
-            f"Target column {TARGET_CLASSIFICATION!r} contains missing values"
-        )
-    if set(target.unique()) != {0, 1}:
-        raise ValueError(
-            f"{TARGET_CLASSIFICATION} must contain only binary values 0 and 1"
-        )
-
-    numeric_features = features.select_dtypes(
-        include=[np.number]
-    ).columns.tolist()
-    categorical_features = features.select_dtypes(
-        exclude=[np.number]
-    ).columns.tolist()
-
-    print(f"Rows after preprocessing: {len(processed):,}")
-    print(f"Numeric features ({len(numeric_features)}): {numeric_features}")
-    print(
-        f"Categorical features ({len(categorical_features)}): "
-        f"{categorical_features}"
-    )
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        features,
-        target,
-        test_size=TEST_SIZE,
-        random_state=RANDOM_STATE,
-        stratify=target,
-    )
-    print(f"\nTrain rows: {len(X_train):,} | Test rows: {len(X_test):,}")
-    print(
-        "Train class balance: "
-        f"{y_train.value_counts(normalize=True).round(3).to_dict()}"
-    )
-    print(
-        "Test class balance: "
-        f"{y_test.value_counts(normalize=True).round(3).to_dict()}"
-    )
-
-    model = build_model_pipeline(numeric_features, categorical_features)
-    cv = StratifiedKFold(
-        n_splits=CV_FOLDS,
-        shuffle=True,
-        random_state=RANDOM_STATE,
-    )
-    scoring = {
-        "accuracy": "accuracy",
-        "precision": "precision",
-        "recall": "recall",
-        "f1": "f1",
-        "roc_auc": "roc_auc",
-        "pr_auc": "average_precision",
-    }
-    cv_results = cross_validate(
-        model,
-        X_train,
-        y_train,
-        cv=cv,
-        scoring=scoring,
-        n_jobs=1,
-        return_train_score=False,
-        verbose=3,
-    )
-
-    cv_summary: dict[str, dict[str, float | list[float]]] = {}
-    print(
-        f"\n--- {CV_FOLDS}-fold stratified cross-validation "
-        "(training set) ---"
-    )
-    for metric_name in scoring:
-        scores = cv_results[f"test_{metric_name}"]
-        cv_summary[metric_name] = {
-            "fold_scores": scores.tolist(),
-            "mean": float(scores.mean()),
-            "std": float(scores.std()),
+        params = serialize_params(model, config, threshold)
+        for row in history_rows:
+            if row["config"] == config:
+                row["params"] = params
+        result_rows.append({
+            "task": "classification",
+            "model": MODEL_NAME,
+            "config": config,
+            "params": params,
+            "selection_metric": (
+                ""
+                if config == "baseline"
+                else f"preconfigured tuned parameters; {THRESHOLD_MODE} threshold on OOF predictions"
+            ),
+            "fit_time_s": fit_time,
+            "search_time_s": tuned_search_time if config == "tuned" else 0.0,
+            **cv_summary,
+            **metrics,
+        })
+        fitted_models[config] = model
+        test_results[config] = {
+            "pred": prediction,
+            "proba": probability,
         }
         print(
-            f"{metric_name:10s}: {scores.mean():.4f} ± "
-            f"{scores.std():.4f} (folds: {np.round(scores, 4).tolist()})"
+            f"  CV Accuracy = {cv_summary['cv_accuracy_mean']:.4f} | "
+            f"test Accuracy = {metrics['test_accuracy']:.4f}"
         )
 
-    model.fit(X_train, y_train)
-    y_pred = model.predict(X_test)
-    y_probability = model.predict_proba(X_test)[:, 1]
-    test_metrics = compute_metrics(y_test, y_pred, y_probability)
+    save_results(
+        result_rows,
+        OUTPUT_DIR / "random_forest_classification_results.csv",
+    )
+    save_cv_history(
+        history_rows,
+        OUTPUT_DIR / "random_forest_cv_history.csv",
+    )
+    (OUTPUT_DIR / "random_forest_best_params.json").write_text(
+        json.dumps(
+            {
+                "best_params": json.loads(result_rows[1]["params"]),
+                "tuned_configuration": TUNED_PARAMS,
+                "threshold_mode": THRESHOLD_MODE,
+                "target_precision": (
+                    TARGET_PRECISION
+                    if THRESHOLD_MODE == "precision_target"
+                    else None
+                ),
+                "cv_folds": cv.n_splits,
+                "random_state": RANDOM_STATE,
+            },
+            indent=2,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
+    save_plots(OUTPUT_DIR, y_test, test_results, tuned_threshold)
+    save_feature_importance(
+        OUTPUT_DIR, fitted_models["baseline"], "baseline"
+    )
+    save_feature_importance(
+        OUTPUT_DIR, fitted_models["tuned"], "tuned"
+    )
 
-    print("\n--- Final test-set performance ---")
-    print(f"Accuracy:  {test_metrics['accuracy']:.4f}")
-    print(f"Precision: {test_metrics['precision']:.4f}")
-    print(f"Recall:    {test_metrics['recall']:.4f}")
-    print(f"F1-score:  {test_metrics['f1_score']:.4f}")
-    print(f"ROC-AUC:   {test_metrics['roc_auc']:.4f}")
-    print(f"PR-AUC:    {test_metrics['pr_auc']:.4f}")
-    print("\nConfusion matrix ([[TN, FP], [FN, TP]]):")
-    print(np.array(test_metrics["confusion_matrix"]))
+    baseline_path = OUTPUT_DIR / "random_forest_classifier_baseline.joblib"
+    tuned_path = OUTPUT_DIR / "random_forest_classifier.joblib"
+    joblib.dump(fitted_models["baseline"], baseline_path, compress=3)
+    joblib.dump(fitted_models["tuned"], tuned_path, compress=3)
 
-    report_text = classification_report(
-        y_test,
-        y_pred,
-        zero_division=0,
-        target_names=["Not Canceled", "Canceled"],
+    # Keep the existing app artifact paths while adopting KNN's result layout.
+    baseline_legacy_dir = ROOT / ARTIFACTS_DIR / "classification" / "randomforest"
+    tuned_legacy_dir = (
+        ROOT / ARTIFACTS_DIR / "classification" / "Randomforrestoptimized"
     )
-    print("\nFull classification report:")
-    print(report_text)
-
-    cm_path = artifacts_dir /"classification"/"randomforest"/ f"{MODEL_NAME}_confusion_matrix.png"
-    fig, ax = plt.subplots(figsize=(6, 5))
-    ConfusionMatrixDisplay.from_predictions(
-        y_test,
-        y_pred,
-        display_labels=["Not Canceled", "Canceled"],
-        cmap="Blues",
-        ax=ax,
-        colorbar=False,
+    baseline_legacy_dir.mkdir(parents=True, exist_ok=True)
+    tuned_legacy_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(
+        fitted_models["baseline"],
+        baseline_legacy_dir / "random_forest_classifier1.0.joblib",
+        compress=3,
     )
-    ax.set_title("Random Forest - Confusion Matrix (Test Set)")
-    fig.tight_layout()
-    fig.savefig(cm_path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-    roc_path = artifacts_dir /"classification"/"randomforest"/ f"{MODEL_NAME}_roc_curve.png"
-    fig, ax = plt.subplots(figsize=(6, 5))
-    RocCurveDisplay.from_predictions(
-        y_test, y_probability, ax=ax, name="Random Forest"
+    joblib.dump(
+        fitted_models["tuned"],
+        tuned_legacy_dir / "random_forest_classifier_optimized_0.3.joblib",
+        compress=3,
     )
-    ax.plot(
-        [0, 1],
-        [0, 1],
-        linestyle="--",
-        color="gray",
-        label="Chance",
-    )
-    ax.set_title(
-        f"ROC Curve (AUC = {test_metrics['roc_auc']:.3f})"
-    )
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(roc_path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-    pr_path = artifacts_dir /"classification"/"randomforest"/ f"{MODEL_NAME}_pr_curve.png"
-    fig, ax = plt.subplots(figsize=(6, 5))
-    PrecisionRecallDisplay.from_predictions(
-        y_test, y_probability, ax=ax, name="Random Forest"
-    )
-    ax.set_title(
-        f"Precision-Recall Curve (AP = {test_metrics['pr_auc']:.3f})"
-    )
-    fig.tight_layout()
-    fig.savefig(pr_path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-
-    importance_csv = save_feature_importance(
-        artifacts_dir,
-        model,
-        numeric_features,
-        categorical_features,
-    )
-    model_path = artifacts_dir /"classification"/"randomforest"/ f"{MODEL_NAME}.joblib"
-    joblib.dump(model, model_path)
-
-    metrics_payload = {
+    tuned_metrics = {
         "model": "RandomForestClassifier",
         "target": TARGET_CLASSIFICATION,
         "random_state": RANDOM_STATE,
-        "n_estimators": N_ESTIMATORS,
+        "hyperparameters": json.loads(result_rows[1]["params"]),
         "test_size": TEST_SIZE,
-        "preprocess_summary": preprocess_summary,
         "train_rows": len(X_train),
         "test_rows": len(X_test),
-        "cross_validation": {
-            "folds": CV_FOLDS,
-            "metrics": cv_summary,
+        "decision_threshold": {
+            "mode": THRESHOLD_MODE,
+            "target_precision": (
+                TARGET_PRECISION if THRESHOLD_MODE == "precision_target" else None
+            ),
+            "value": tuned_threshold,
         },
-        "test_set_performance": test_metrics,
-        "classification_report": classification_report(
-            y_test,
-            y_pred,
-            zero_division=0,
-            target_names=["Not Canceled", "Canceled"],
-            output_dict=True,
-        ),
+        "test_set_performance": {
+            "accuracy": result_rows[1]["test_accuracy"],
+            "precision": result_rows[1]["test_precision"],
+            "recall": result_rows[1]["test_recall"],
+            "f1_score": result_rows[1]["test_f1"],
+            "roc_auc": result_rows[1]["test_roc_auc"],
+            "pr_auc": result_rows[1]["test_pr_auc"],
+            "confusion_matrix": confusion_matrix(
+                y_test, test_results["tuned"]["pred"], labels=[0, 1]
+            ).tolist(),
+        },
+        "cross_validation": {
+            "folds": cv.n_splits,
+            "metrics": {
+                name: {
+                    "mean": result_rows[1][f"cv_{name}_mean"],
+                    "std": result_rows[1][f"cv_{name}_std"],
+                }
+                for name in SCORING
+            },
+        },
     }
-    metrics_path = artifacts_dir /"classification"/"randomforest"/ f"{MODEL_NAME}_metrics.json"
-    metrics_path.write_text(
-        json.dumps(metrics_payload, indent=2),
+    (tuned_legacy_dir / "random_forest_classifier_optimized_0.3_metrics.json").write_text(
+        json.dumps(tuned_metrics, indent=2, default=str),
         encoding="utf-8",
     )
 
-    print(f"\nSaved model to:             {model_path}")
-    print(f"Saved metrics JSON to:      {metrics_path}")
-    print(f"Saved confusion matrix to:  {cm_path}")
-    print(f"Saved ROC curve to:         {roc_path}")
-    print(f"Saved PR curve to:          {pr_path}")
-    print(f"Saved feature importance to:{importance_csv}")
+    display_columns = [
+        "config",
+        "cv_accuracy_mean",
+        "cv_f1_mean",
+        "test_accuracy",
+        "test_precision",
+        "test_recall",
+        "test_f1",
+        "test_roc_auc",
+        "test_pr_auc",
+        "fit_time_s",
+    ]
+    print("\n=== Random Forest results ===")
+    print(pd.DataFrame(result_rows)[display_columns].round(4).to_string(index=False))
+    print(f"\nSaved to: {OUTPUT_DIR.resolve()}")
 
 
 if __name__ == "__main__":
