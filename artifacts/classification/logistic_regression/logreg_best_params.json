@@ -1,0 +1,40 @@
+{
+  "best_params": {
+    "C": 100,
+    "regularization": "l2",
+    "solver": "lbfgs",
+    "class_weight": "balanced",
+    "max_iter": 1000,
+    "log_transform": true,
+    "spline_knots": 5,
+    "interactions": true,
+    "threshold": 0.6363636402943105
+  },
+  "search_space": {
+    "C": [
+      0.01,
+      0.1,
+      1,
+      10,
+      100,
+      1000,
+      10000
+    ],
+    "log_transform": [
+      false,
+      true
+    ],
+    "spline_knots": [
+      null,
+      5,
+      10
+    ],
+    "interactions": [
+      false,
+      true
+    ]
+  },
+  "scoring": "average_precision",
+  "cv_folds": 5,
+  "random_state": 42
+}

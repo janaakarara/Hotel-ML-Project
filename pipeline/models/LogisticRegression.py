@@ -329,6 +329,7 @@ def main() -> None:
     print(f"  Chosen threshold: {threshold:.4f}")
     tuned_cv = cv_metrics(tuned, X_train, y_train, cv)
     tuned_test, tuned_pred, tuned_proba = test_metrics(tuned, X_test, y_test)
+    best_params = short_params(tuned.estimator_, threshold)
 
     # ---------------- Save -------------------------------------------------------
     rows = [
@@ -340,7 +341,7 @@ def main() -> None:
         },
         {
             "task": "classification", "model": MODEL_NAME, "config": "tuned",
-            "params": json.dumps(short_params(tuned.estimator_, threshold)),
+            "params": json.dumps(best_params),
             "selection_metric": f"PR-AUC (grid search), recall at precision >= {PRECISION_FLOOR} (threshold)",
             # the tuned wrapper's fit includes the threshold search
             "fit_time_s": threshold_time, "search_time_s": search_time,
@@ -348,6 +349,26 @@ def main() -> None:
         },
     ]
     save_results(rows, out / "logreg_classification_results.csv")
+    (out / "logreg_best_params.json").write_text(
+        json.dumps(
+            {
+                "best_params": best_params,
+                "search_space": {
+                    "C": PARAM_GRID["classifier__C"],
+                    "log_transform": PARAM_GRID[
+                        "preprocessor__log_numeric__log__apply"
+                    ],
+                    "spline_knots": [None, 5, 10],
+                    "interactions": [False, True],
+                },
+                "scoring": GRID_SCORING,
+                "cv_folds": cv.n_splits,
+                "random_state": RANDOM_STATE,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     results = dict(grid.cv_results_)
     results["param_preprocessor__interactions"] = [
         "off" if str(v) == "drop" else "on"
@@ -368,7 +389,7 @@ def main() -> None:
         "tuned": {"pred": tuned_pred, "proba": tuned_proba, "threshold": threshold},
     })
     joblib.dump(baseline, out / "logreg_classifier_baseline.joblib", compress=3)
-    joblib.dump(tuned, out / "logreg_classifier.joblib", compress=3)
+    joblib.dump(tuned, out / "logreg_classifier_tuned.joblib", compress=3)
 
     print("\n=== Logistic regression results ===")
     print(f"  {'metric':<10} {'base CV':>8} {'tuned CV':>9} {'base test':>10} {'tuned test':>11}")
