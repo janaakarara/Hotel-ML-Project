@@ -1,0 +1,114 @@
+{
+  "model": "HistGradientBoostingClassifier",
+  "target": "IsCanceled",
+  "random_state": 42,
+  "hyperparameters": {
+    "categorical_features": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "class_weight": {
+      "0": 1.0,
+      "1": 2.5
+    },
+    "early_stopping": true,
+    "interaction_cst": null,
+    "l2_regularization": 1.0,
+    "learning_rate": 0.05,
+    "loss": "log_loss",
+    "max_bins": 255,
+    "max_depth": null,
+    "max_features": 1.0,
+    "max_iter": 500,
+    "max_leaf_nodes": 31,
+    "min_samples_leaf": 20,
+    "monotonic_cst": null,
+    "n_iter_no_change": 30,
+    "random_state": 42,
+    "scoring": "loss",
+    "tol": 1e-07,
+    "validation_fraction": 0.1,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "test_size": 0.2,
+  "train_rows": 42588,
+  "test_rows": 10647,
+  "decision_threshold": {
+    "mode": "equal",
+    "target_precision": null,
+    "value": 0.6379489718431707
+  },
+  "test_set_performance": {
+    "accuracy": 0.8249272095425941,
+    "precision": 0.7054120541205412,
+    "recall": 0.716875,
+    "f1_score": 0.7110973341599504,
+    "roc_auc": 0.8926135314556196,
+    "pr_auc": 0.7915042382568828,
+    "confusion_matrix": [
+      [
+        6489,
+        958
+      ],
+      [
+        906,
+        2294
+      ]
+    ]
+  },
+  "cross_validation": {
+    "folds": 5,
+    "metrics": {
+      "accuracy": {
+        "mean": 0.8060721919006071,
+        "std": 0.0025203899916833826
+      },
+      "precision": {
+        "mean": 0.6370420280226721,
+        "std": 0.0035449329296737054
+      },
+      "recall": {
+        "mean": 0.824609375,
+        "std": 0.00411178042716898
+      },
+      "f1": {
+        "mean": 0.7187869325301979,
+        "std": 0.0034385179190939297
+      },
+      "roc_auc": {
+        "mean": 0.8950348002320856,
+        "std": 0.00224618016186313
+      },
+      "pr_auc": {
+        "mean": 0.7943787463265818,
+        "std": 0.0044855980606326425
+      }
+    }
+  }
+}

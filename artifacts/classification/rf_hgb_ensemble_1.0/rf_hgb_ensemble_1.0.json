@@ -1,0 +1,97 @@
+{
+  "model": "voting_ensemble_rf_hgb",
+  "target": "IsCanceled",
+  "random_state": 42,
+  "hyperparameters": {
+    "hist_gradient_boosting": {
+      "class_weight": {
+        "0": 1.0,
+        "1": 2.5
+      },
+      "early_stopping": true,
+      "l2_regularization": 1.0,
+      "learning_rate": 0.05,
+      "max_iter": 500,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "n_iter_no_change": 30,
+      "random_state": 42,
+      "validation_fraction": 0.1
+    },
+    "kind": "voting",
+    "members": [
+      "random_forest",
+      "hist_gradient_boosting"
+    ],
+    "random_forest": {
+      "class_weight": {
+        "0": 1.0,
+        "1": 2.5
+      },
+      "max_depth": null,
+      "max_features": "sqrt",
+      "min_samples_leaf": 2,
+      "n_estimators": 500,
+      "random_state": 42
+    },
+    "weights": [
+      1,
+      1
+    ]
+  },
+  "test_size": 0.2,
+  "train_rows": 42588,
+  "test_rows": 10647,
+  "decision_threshold": {
+    "mode": "equal",
+    "target_precision": null,
+    "value": 0.6019980380111084
+  },
+  "test_set_performance": {
+    "accuracy": 0.8289659058889828,
+    "precision": 0.7115679656336299,
+    "recall": 0.7246875,
+    "f1_score": 0.7180678123548537,
+    "roc_auc": 0.8931112990130253,
+    "pr_auc": 0.7898127326653521,
+    "confusion_matrix": [
+      [
+        6507,
+        940
+      ],
+      [
+        881,
+        2319
+      ]
+    ]
+  },
+  "cross_validation": {
+    "folds": 5,
+    "metrics": {
+      "accuracy": {
+        "mean": 0.8050390496991735,
+        "std": 0.003721834383700744
+      },
+      "precision": {
+        "mean": 0.6346087277854082,
+        "std": 0.0056753050819537895
+      },
+      "recall": {
+        "mean": 0.828359375,
+        "std": 0.003895297144474371
+      },
+      "f1": {
+        "mean": 0.7186418595920836,
+        "std": 0.0044113168852542555
+      },
+      "roc_auc": {
+        "mean": 0.8944587099576765,
+        "std": 0.0024890874218449297
+      },
+      "pr_auc": {
+        "mean": 0.7899990322658649,
+        "std": 0.006024938133064256
+      }
+    }
+  }
+}
