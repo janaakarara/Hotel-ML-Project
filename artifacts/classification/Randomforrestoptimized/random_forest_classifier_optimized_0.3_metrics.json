@@ -1,0 +1,91 @@
+{
+  "model": "RandomForestClassifier",
+  "target": "IsCanceled",
+  "random_state": 42,
+  "hyperparameters": {
+    "bootstrap": true,
+    "ccp_alpha": 0.0,
+    "class_weight": {
+      "0": 1.0,
+      "1": 2.5
+    },
+    "criterion": "gini",
+    "max_depth": null,
+    "max_features": "sqrt",
+    "max_leaf_nodes": null,
+    "max_samples": null,
+    "min_impurity_decrease": 0.0,
+    "min_samples_leaf": 2,
+    "min_samples_split": 2,
+    "min_weight_fraction_leaf": 0.0,
+    "monotonic_cst": null,
+    "n_estimators": 500,
+    "oob_score": true,
+    "random_state": 42,
+    "warm_start": false
+  },
+  "test_size": 0.2,
+  "train_rows": 42588,
+  "test_rows": 10647,
+  "decision_threshold": {
+    "mode": "equal",
+    "target_precision": null,
+    "value": 0.5757284487387131
+  },
+  "test_set_performance": {
+    "accuracy": 0.8193857424626655,
+    "precision": 0.6977392381542273,
+    "recall": 0.7040625,
+    "f1_score": 0.700886607559496,
+    "roc_auc": 0.8826346389485697,
+    "pr_auc": 0.7699778974942729,
+    "confusion_matrix": [
+      [
+        6471,
+        976
+      ],
+      [
+        947,
+        2253
+      ]
+    ]
+  },
+  "oob_performance": {
+    "oob_accuracy": 0.8195031464262234,
+    "oob_precision": 0.695975469528555,
+    "oob_recall": 0.709296875,
+    "oob_f1": 0.7025730315341459,
+    "oob_roc_auc": 0.882708706631026,
+    "oob_pr_auc": 0.7697197704732435,
+    "oob_score_sklearn": 0.7849629003475157
+  },
+  "cross_validation": {
+    "folds": 5,
+    "metrics": {
+      "accuracy": {
+        "mean": 0.7870763507307168,
+        "std": 0.0035500229319455224
+      },
+      "precision": {
+        "mean": 0.6072017761708246,
+        "std": 0.004801139669844239
+      },
+      "recall": {
+        "mean": 0.825859375,
+        "std": 0.0050352759513506325
+      },
+      "f1": {
+        "mean": 0.6998410879985084,
+        "std": 0.004445431513994425
+      },
+      "roc_auc": {
+        "mean": 0.8818890330277924,
+        "std": 0.0029582464611826237
+      },
+      "pr_auc": {
+        "mean": 0.7660583740780076,
+        "std": 0.007351175674387013
+      }
+    }
+  }
+}

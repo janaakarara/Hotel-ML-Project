@@ -39,19 +39,21 @@ from config import ARTIFACTS_DIR, RANDOM_STATE, TARGET_CLASSIFICATION
 from pipeline.data import SCORING, get_cv, load_data, split_data
 
 MODEL_NAME = "RandomForest"
-OUTPUT_DIR = ROOT / ARTIFACTS_DIR / "classification" / "random_forest_2.0"
+OUTPUT_DIR = ROOT / ARTIFACTS_DIR / "classification" / "random_forest_3.0"
 N_ESTIMATORS = 500
 TEST_SIZE = 0.20
 THRESHOLD_MODE = "equal"
 TARGET_PRECISION = 0.75
 
 TUNED_PARAMS = {
-    "class_weight": {0: 1.0, 1: 2.5} ,
+    "class_weight": {0: 1.0, 1: 2.5},
     "max_features": "sqrt",
     "max_depth": None,
     "min_samples_leaf": 2,
     "n_jobs": -1,
     "verbose": 0,
+    "bootstrap": True,
+    "oob_score": True,
 }
 FOREST_PARAM_NAMES = (
     "bootstrap",
@@ -154,6 +156,29 @@ def cv_metrics(model: Pipeline, X, y, cv) -> tuple[dict, list[dict]]:
             },
         })
     return summary, history
+
+
+def oob_metrics(model: Pipeline, y_train, threshold: float = 0.5) -> dict:
+    """Out-of-bag metrics for a fitted forest (requires oob_score=True)."""
+    clf = model.named_steps["classifier"]
+    proba = clf.oob_decision_function_[:, 1]
+
+    # A row that was never out-of-bag gets NaN; drop those rows.
+    mask = ~np.isnan(proba)
+    y_true = np.asarray(y_train)[mask]
+    proba = proba[mask]
+    pred = (proba >= threshold).astype(int)
+
+    metrics = {
+        "oob_accuracy": accuracy_score(y_true, pred),
+        "oob_precision": precision_score(y_true, pred, zero_division=0),
+        "oob_recall": recall_score(y_true, pred, zero_division=0),
+        "oob_f1": f1_score(y_true, pred, zero_division=0),
+        "oob_roc_auc": roc_auc_score(y_true, proba),
+        "oob_pr_auc": average_precision_score(y_true, proba),
+        "oob_score_sklearn": clf.oob_score_,
+    }
+    return {name: float(value) for name, value in metrics.items()}
 
 
 def test_metrics(model: Pipeline, X, y, threshold: float):
@@ -311,13 +336,13 @@ def main() -> None:
         print(f"\n[{1 if config == 'baseline' else 2}/2] Random Forest {config} ...")
         model = build_pipeline(X_train, config)
         cv_summary, fold_history = cv_metrics(model, X_train, y_train, cv)
-        # for row in fold_history:
-        #     history_rows.append({
-        #         "model": MODEL_NAME,
-        #         "config": config,
-        #         "phase": "cross_validation",
-        #         **row,
-        #     })
+        for row in fold_history:
+            history_rows.append({
+                "model": MODEL_NAME,
+                "config": config,
+                "phase": "cross_validation",
+                **row,
+            })
 
         if config == "tuned":
             search_started = time.perf_counter()
@@ -337,7 +362,7 @@ def main() -> None:
                 "model": MODEL_NAME,
                 "config": config,
                 "phase": "threshold_selection",
-                # "fold": "",
+                "fold": "",
                 "threshold": tuned_threshold,
                 "precision": oof_precision,
                 "recall": oof_recall,
@@ -351,6 +376,10 @@ def main() -> None:
         model.fit(X_train, y_train)
         fit_time = time.perf_counter() - fit_started
         threshold = 0.5 if config == "baseline" else tuned_threshold
+
+        # OOB metrics: tuned config only (oob_score=True lives in TUNED_PARAMS)
+        oob = oob_metrics(model, y_train, threshold) if config == "tuned" else {}
+
         metrics, prediction, probability = test_metrics(
             model, X_test, y_test, threshold
         )
@@ -361,7 +390,7 @@ def main() -> None:
         result_rows.append({
             "task": "classification",
             "model": MODEL_NAME,
-            
+            "config": config,
             "params": params,
             "selection_metric": (
                 ""
@@ -371,6 +400,7 @@ def main() -> None:
             "fit_time_s": fit_time,
             "search_time_s": tuned_search_time if config == "tuned" else 0.0,
             **cv_summary,
+            **oob,
             **metrics,
         })
         fitted_models[config] = model
@@ -378,8 +408,10 @@ def main() -> None:
             "pred": prediction,
             "proba": probability,
         }
+        oob_text = f"OOB Accuracy = {oob['oob_accuracy']:.4f} | " if oob else ""
         print(
             f"  CV Accuracy = {cv_summary['cv_accuracy_mean']:.4f} | "
+            f"{oob_text}"
             f"test Accuracy = {metrics['test_accuracy']:.4f}"
         )
 
@@ -466,6 +498,11 @@ def main() -> None:
                 y_test, test_results["tuned"]["pred"], labels=[0, 1]
             ).tolist(),
         },
+        "oob_performance": {
+            name: value
+            for name, value in result_rows[1].items()
+            if name.startswith("oob_")
+        },
         "cross_validation": {
             "folds": cv.n_splits,
             "metrics": {
@@ -486,6 +523,9 @@ def main() -> None:
         "config",
         "cv_accuracy_mean",
         "cv_f1_mean",
+        "oob_accuracy",
+        "oob_f1",
+        "oob_roc_auc",
         "test_accuracy",
         "test_precision",
         "test_recall",
