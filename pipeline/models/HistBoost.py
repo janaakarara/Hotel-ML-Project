@@ -27,7 +27,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import cross_val_predict, cross_validate
+from sklearn.model_selection import GridSearchCV, cross_val_predict, cross_validate
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OrdinalEncoder
 
@@ -52,6 +52,18 @@ TUNED_PARAMS = {
     "max_leaf_nodes": 31,
     "min_samples_leaf": 20,
     "l2_regularization": 1.0,
+}
+
+GRID_REFIT_METRIC = "f1"  # must be a key in SCORING
+PARAM_GRID = {
+    "classifier__learning_rate": [0.03, 0.05, 0.1],
+    "classifier__max_leaf_nodes": [15, 31],
+    "classifier__min_samples_leaf": [20, 50],
+    "classifier__class_weight": [
+        {0: 1.0, 1: 1.5},
+        {0: 1.0, 1: 2.5},
+        {0: 1.0, 1: 4.0},
+    ],
 }
 
 
@@ -167,6 +179,36 @@ def choose_threshold(y_true, probability) -> tuple[float, float, float]:
         float(precision[index]),
         float(recall[index]),
     )
+
+
+def run_grid_search(X_train, y_train, cv, path: Path) -> GridSearchCV:
+    search = GridSearchCV(
+        build_pipeline(X_train, "tuned"),
+        param_grid=PARAM_GRID,
+        scoring=SCORING,
+        refit=GRID_REFIT_METRIC,
+        cv=cv,
+        n_jobs=-1,
+        return_train_score=False,
+        verbose=1,
+    )
+    search.fit(X_train, y_train)
+
+    table = pd.DataFrame(search.cv_results_)
+    table["params"] = table["params"].apply(
+        lambda p: json.dumps(p, sort_keys=True, default=str)
+    )
+    for column in table.columns:
+        if column.startswith("param_"):
+            table[column] = table[column].astype(str)
+    table = table.sort_values(f"rank_test_{GRID_REFIT_METRIC}").reset_index(drop=True)
+    table.to_csv(path, index=False, float_format="%.6f")
+
+    print(
+        f"  Best grid {GRID_REFIT_METRIC} = {search.best_score_:.4f} | "
+        f"params = {search.best_params_}"
+    )
+    return search
 
 
 def save_results(rows: list[dict], path: Path) -> None:
@@ -375,6 +417,14 @@ def main() -> None:
             f"  CV Accuracy = {cv_summary['cv_accuracy_mean']:.4f} | "
             f"test Accuracy = {metrics['test_accuracy']:.4f}"
         )
+
+    print(f"\n{MODEL_NAME} grid search ...")
+    run_grid_search(
+        X_train,
+        y_train,
+        cv,
+        OUTPUT_DIR / f"{FILE_PREFIX}_gridsearch_results.csv",
+    )
 
     save_results(
         result_rows,
