@@ -8,6 +8,7 @@
       "target": 3.0,
       "categorical": 0.5
     },
+    "lda": false,
     "threshold": 0.4444444444444445
   },
   "search_space": {

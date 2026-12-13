@@ -15,6 +15,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.metrics import PrecisionRecallDisplay, make_scorer
 from sklearn.model_selection import TunedThresholdClassifierCV  
 from sklearn.compose import ColumnTransformer
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
@@ -58,6 +59,15 @@ FULL_GRID = {
         {"target": 2.0, "categorical": 0.5},
         {"target": 3.0, "categorical": 0.5},
     ],
+}
+
+# Grid for KNN on the single LDA column. p and feature weights are left out:
+# they have no effect once there is only one feature.
+LDA_GRID = {
+    "classifier__n_neighbors": [21, 41, 61, 101, 151],
+    "classifier__weights": ["uniform", "distance"],
+    "classifier__p": [1],
+    "preprocessor__log_numeric__log__apply": [True, False],
 }
 
 # GPU KNN classifier (sklearn-compatible)
@@ -161,8 +171,8 @@ class TorchKNNClassifier(ClassifierMixin, BaseEstimator):
 
 
 # Pipeline
-def build_pipeline(X: pd.DataFrame) -> Pipeline:
-    """Full model: preprocessing + KNN. Reusable by the inference code."""
+def build_pipeline(X: pd.DataFrame, use_lda: bool = False) -> Pipeline:
+    """Full model: preprocessing + (optional LDA) + KNN. Reusable by the inference code."""
     log_cols = [c for c in LOG_COLUMNS if c in X.columns]
     numeric_cols = [
         c for c in X.select_dtypes(include="number").columns if c not in log_cols
@@ -221,9 +231,12 @@ def build_pipeline(X: pd.DataFrame) -> Pipeline:
         ],
         sparse_threshold=0,  # dense output: faster distance computation for KNN
     )
-    return Pipeline(
-        [("preprocessor", preprocessor), ("classifier", TorchKNNClassifier())]
-    )
+    steps = [("preprocessor", preprocessor)]
+    if use_lda:
+        # Two classes, so LDA reduces all features to one column.
+        steps.append(("lda", LinearDiscriminantAnalysis()))
+    steps.append(("classifier", TorchKNNClassifier()))
+    return Pipeline(steps)
 
 
 # Evaluation
@@ -262,6 +275,7 @@ def short_params(model: Pipeline) -> dict:
         "p": knn.p,
         "log_transform": bool(log_apply),
         "feature_weights": model.named_steps["preprocessor"].transformer_weights,
+        "lda": "lda" in model.named_steps,
     }
 
 
@@ -275,7 +289,7 @@ def save_results(rows: list[dict], path: Path) -> None:
 
 
 def save_plots(out: Path, y_test, results: dict, threshold: float) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+    fig, axes = plt.subplots(1, len(results), figsize=(5.5 * len(results), 4.5))
     for ax, (label, r) in zip(axes, results.items()):
         ConfusionMatrixDisplay.from_predictions(
             y_test, r["pred"], display_labels=["Not canceled", "Canceled"],
@@ -323,26 +337,60 @@ def save_plots(out: Path, y_test, results: dict, threshold: float) -> None:
     fig.savefig(out / "knn_pr_curve.png", dpi=150)
     plt.close(fig)
 
-class ProgressAccuracy:
-
-    def __init__(self, total: int) -> None:
-        self.total, self.done, self.start = total, 0, time.perf_counter()
-
-    def __call__(self, estimator, X, y) -> float:
-        score = accuracy_score(y, estimator.predict(X))
-        self.done += 1
-        elapsed = time.perf_counter() - self.start
-        eta = elapsed / self.done * (self.total - self.done)
-        print(f"\r  Grid search: {self.done}/{self.total} fits | "
-              f"elapsed {elapsed / 60:.1f} min | ETA {eta / 60:.1f} min   ",
-              end="", flush=True)
-        return score
-
 def recall_at_precision_floor(y_true, y_pred) -> float:
     """Recall if precision meets the floor, otherwise 0."""
     if precision_score(y_true, y_pred, zero_division=0) < PRECISION_FLOOR:
         return 0.0
     return recall_score(y_true, y_pred, zero_division=0)
+
+def tune(X_train, y_train, cv, param_grid: dict, use_lda: bool = False):
+    """Grid search on accuracy, then pick the threshold (training data only)."""
+    grid = GridSearchCV(
+        build_pipeline(X_train, use_lda=use_lda),
+        param_grid=param_grid,
+        scoring=SCORING,
+        refit="accuracy",  # the best model is still picked by accuracy
+        cv=cv,
+        n_jobs=1,  # GPU is shared; parallel workers would fight over it
+        verbose=2,  # shows progress
+    )
+    t0 = time.perf_counter()
+    grid.fit(X_train, y_train)
+    search_time = time.perf_counter() - t0
+
+    # Highest recall with precision >= floor
+    print(f"  Tuning decision threshold (precision floor {PRECISION_FLOOR}) ...")
+    t0 = time.perf_counter()
+    model = TunedThresholdClassifierCV(
+        grid.best_estimator_,
+        scoring=make_scorer(recall_at_precision_floor),
+        cv=cv,
+        n_jobs=1,
+    )
+    model.fit(X_train, y_train)
+    search_time += time.perf_counter() - t0
+    return grid, model, search_time, float(model.best_threshold_)
+
+
+def save_search(grid, param_grid: dict, params: dict, out: Path, prefix: str) -> None:
+    keep = [
+        c for c in grid.cv_results_
+        if c.startswith(("param_", "mean_test_", "std_test_", "rank_test_"))
+    ] + ["mean_fit_time", "mean_score_time"]
+    (
+        pd.DataFrame(grid.cv_results_)[keep]
+        .sort_values("rank_test_accuracy")
+        .to_csv(out / f"{prefix}_grid_search_results.csv", index=False)
+    )
+    (out / f"{prefix}_best_params.json").write_text(
+        json.dumps(
+            {"best_params": params, "search_space": {k: list(v) for k, v in param_grid.items()},
+             "scoring": "accuracy", "cv_folds": N_SPLITS, "random_state": RANDOM_STATE},
+            indent=2, default=str,
+        ),
+        encoding="utf-8",
+    )
+
 
 def main() -> None:
     gpu = (
@@ -362,7 +410,7 @@ def main() -> None:
     cv = get_cv()
 
     # ---------------- Baseline (sklearn defaults: k=5, uniform, Euclidean) ------
-    print("\n[1/2] Baseline KNN ...")
+    print("\n[1/3] Baseline KNN ...")
     baseline = build_pipeline(X_train)
     base_cv = cv_metrics(baseline, X_train, y_train, cv)
     t0 = time.perf_counter()
@@ -370,39 +418,26 @@ def main() -> None:
     base_fit_time = time.perf_counter() - t0
     base_test, base_pred, base_proba = test_metrics(baseline, X_test, y_test)
     print(f"  CV Accuracy = {base_cv['cv_accuracy_mean']:.4f} | test Accuracy = {base_test['test_accuracy']:.4f}")
-    # ---------------- Tuned (GridSearchCV, scoring = Accuracy) -----------------------
-    print("\n[2/2] GridSearchCV ...")
-    progress = ProgressAccuracy(len(ParameterGrid(FULL_GRID)) * N_SPLITS)
-    grid = GridSearchCV(
-        build_pipeline(X_train),
-        param_grid=FULL_GRID,
-        scoring=progress,
-        cv=cv,
-        n_jobs=1,  # GPU is shared; parallel workers would fight over it
-    )
-    t0 = time.perf_counter()
-    grid.fit(X_train, y_train)
-    print()  # finish the progress line
-    search_time = time.perf_counter() - t0
-
-    # Highest recall with precision >= floor (training data only)
-    print(f"  Tuning decision threshold (precision floor {PRECISION_FLOOR}) ...")
-    t0 = time.perf_counter()
-    tuned = TunedThresholdClassifierCV(
-        grid.best_estimator_,
-        scoring=make_scorer(recall_at_precision_floor),
-        cv=cv,
-        n_jobs=1,
-    )
-    tuned.fit(X_train, y_train)
-    search_time += time.perf_counter() - t0
-    threshold = float(tuned.best_threshold_)
-
+    # ---------------- Tuned (original features) ----------------
+    print("\n[2/3] Tuned KNN ...")
+    grid, tuned, search_time, threshold = tune(X_train, y_train, cv, FULL_GRID)
     tuned_cv = cv_metrics(tuned, X_train, y_train, cv)
     tuned_test, tuned_pred, tuned_proba = test_metrics(tuned, X_test, y_test)
     best_params = {**short_params(grid.best_estimator_), "threshold": threshold}
     print(f"  Best params: {best_params}")
     print(f"  CV Accuracy = {tuned_cv['cv_accuracy_mean']:.4f} | test Accuracy = {tuned_test['test_accuracy']:.4f}")
+
+    # ---------------- Tuned + LDA ----------------
+    print("\n[3/3] Tuned KNN with LDA ...")
+    lda_grid, lda, lda_search_time, lda_threshold = tune(
+        X_train, y_train, cv, LDA_GRID, use_lda=True
+    )
+    lda_cv = cv_metrics(lda, X_train, y_train, cv)
+    lda_test, lda_pred, lda_proba = test_metrics(lda, X_test, y_test)
+    lda_params = {**short_params(lda_grid.best_estimator_), "threshold": lda_threshold}
+    print(f"  Best params: {lda_params}")
+    print(f"  CV Accuracy = {lda_cv['cv_accuracy_mean']:.4f} | test Accuracy = {lda_test['test_accuracy']:.4f}")
+
     # Save 
     rows = [
         {
@@ -418,35 +453,28 @@ def main() -> None:
             "fit_time_s": float(grid.refit_time_), "search_time_s": search_time,
             **tuned_cv, **tuned_test,
         },
+        {
+            "task": "classification", "model": MODEL_NAME, "config": "tuned_lda",
+            "params": json.dumps(lda_params),
+            "selection_metric": f"accuracy (grid search), recall at precision >= {PRECISION_FLOOR} (threshold)",
+            "fit_time_s": float(lda_grid.refit_time_), "search_time_s": lda_search_time,
+            **lda_cv, **lda_test,
+        },
     ]
     save_results(rows, out / "knn_classification_results.csv")
 
-    keep = [c for c in grid.cv_results_ if c.startswith("param_")] + [
-        "mean_test_score", "std_test_score", "rank_test_score", "mean_fit_time",
-        "mean_score_time",
-    ]
-    (
-        pd.DataFrame(grid.cv_results_)[keep]
-        .rename(columns={"mean_test_score": "mean_cv_acc", "std_test_score": "std_cv_acc"})
-        .sort_values("rank_test_score")
-        .to_csv(out / "knn_grid_search_results.csv", index=False)
-    )
-    (out / "knn_best_params.json").write_text(
-        json.dumps(
-            {"best_params": best_params, "search_space": {k: list(v) for k, v in FULL_GRID.items()},
-             "scoring": "accuracy", "cv_folds": N_SPLITS, "random_state": RANDOM_STATE},
-            indent=2, default=str,
-        ),
-        encoding="utf-8",
-    )
+    save_search(grid, FULL_GRID, best_params, out, "knn")
+    save_search(lda_grid, LDA_GRID, lda_params, out, "knn_lda")
     save_plots(
         out, y_test,
         {"baseline": {"pred": base_pred, "proba": base_proba},
-         "tuned": {"pred": tuned_pred, "proba": tuned_proba}},
+         "tuned": {"pred": tuned_pred, "proba": tuned_proba},
+         "tuned_lda": {"pred": lda_pred, "proba": lda_proba}},
         threshold,
     )
     
     joblib.dump(tuned, out / "knn_classifier_tuned.joblib", compress=3)
+    joblib.dump(lda, out / "knn_classifier_tuned_lda.joblib", compress=3)
     joblib.dump(baseline, out / "knn_classifier_baseline.joblib", compress=3) 
 
     print("\n=== KNN results ===")

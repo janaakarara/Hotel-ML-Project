@@ -5,7 +5,6 @@ import json
 import sys
 import time
 from pathlib import Path
-
 import joblib
 import matplotlib
 
@@ -300,10 +299,11 @@ def main() -> None:
             # Interactions: off or on (depends on the data columns)
             "preprocessor__interactions": ["drop", build_interactions(X_train)],
         },
-        scoring=GRID_SCORING,
+        scoring=SCORING,
+        refit="pr_auc",
         cv=cv,
-        n_jobs=-1,  # run the fits in parallel on the CPU cores
-        verbose=1,
+        n_jobs=4,  # run the fits in parallel on the CPU cores
+        verbose=2,
     )
     t0 = time.perf_counter()
     grid.fit(X_train, y_train)
@@ -374,14 +374,13 @@ def main() -> None:
         "off" if str(v) == "drop" else "on"
         for v in results["param_preprocessor__interactions"]
     ]
-    keep = [c for c in results if c.startswith("param_")] + [
-        "mean_test_score", "std_test_score", "rank_test_score", "mean_fit_time",
-    ]
+    keep = [
+        c for c in results
+        if c.startswith(("param_", "mean_test_", "std_test_", "rank_test_"))
+    ] + ["mean_fit_time"]
     (
         pd.DataFrame(results)[keep]
-        .rename(columns={"mean_test_score": "mean_cv_pr_auc",
-                         "std_test_score": "std_cv_pr_auc"})
-        .sort_values("rank_test_score")
+        .sort_values("rank_test_pr_auc")
         .to_csv(out / "logreg_grid_search_results.csv", index=False)
     )
     save_plots(out, y_test, {
