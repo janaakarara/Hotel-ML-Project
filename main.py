@@ -2,7 +2,7 @@
 
     python main.py analyze                     data analysis: tables and figures in outputs/
     python main.py train linear_regression     train one model, baseline and tuned (also random_forest, xgboost, xgboost_tuned, xgboost_two_stage, xgboost_stacking, neural_network, neural_network_embeddings)
-    python main.py compare                     compare the trained models and pick the best one
+    python main.py compare                     compare the trained models and pick the best one (not the stacking extra)
     python main.py group                       the models on folds that keep similar bookings together (after training)
     python main.py pca                         all models with and without PCA (after training)
     python main.py predict 5                   predict the ADR of booking number 5 of the test set
@@ -48,7 +48,8 @@ if __name__ == "__main__":
         else:
             train(args[0], model_file.MODEL, model_file.GRID)
     elif command == "compare":
-        compare(trained_models() or list(MODELS))
+        # the stacking extra is only an experiment, never a candidate for the selected model
+        compare([name for name in trained_models() or list(MODELS) if name != "xgboost_stacking"])
     elif command == "group":
         group(trained_models() or list(MODELS))
     elif command == "pca":
