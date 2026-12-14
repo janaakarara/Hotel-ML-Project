@@ -77,6 +77,7 @@ Fixed rules that learn nothing from the data, so they are safe before the split:
 - **Model choice and tuning:** 5-fold cross-validation (CV) on the training rows only. The folds are not shuffled,
   so every model and every setting is scored on exactly the same 5 folds (a fair comparison).
 - **Test set:** used once per model (the baseline and the tuned version of each), only to report how it does. It never chooses anything.
+  One later check (Section 8.2) uses it again, only to explain these scores.
 
 ## 4. Metrics
 
@@ -126,7 +127,7 @@ from data is fitted on the training rows only, and again inside every CV fold.
 
 - **Numbers (25 = 12 source + 13 derived):** empty cells filled with the training median (only `WeekendShare`
   can be empty, for 0-night stays; `Children` is filled with 0 before), then `StandardScaler` (mean 0, spread 1).
-  Scaling is needed by Linear Regression/Ridge and PCA; it does not change the trees.
+  Scaling is needed by Linear Regression (Ridge, Huber) and PCA; it does not change the trees.
 - **Categories (9):** empty cells filled with "Unknown" (the 24 empty Country cells), then one 0/1 column per
   category (`OneHotEncoder`). Categories in under 0.1% of the training rows share one "infrequent" column, and a
   category never seen in training goes there too, so a new value cannot crash the prediction.
@@ -217,8 +218,12 @@ given them would learn from information it cannot have when quoting a price.
    2017). The test score measures new bookings from that period, not prices in a future year.
 8. **Stratifying on IsCanceled:** it only decides which part a row goes to; no model sees the column.
 9. **Similar bookings:** bookings with the same agent, arrival date and room type often have close prices. 87% of the test bookings
-   share these three values with a training booking. They are not copies (exact copies are removed), and a hotel that prices a new
+   share these three values with a training booking. They are not exact copies (those are removed), and a hotel that prices a new
    booking does know its earlier prices for that day and room. The group check (Section 8.3) measures how much they help.
+   Among them, 867 test bookings (8.3%) have the same 22 inputs as a training booking, and 639 (6.1%) have the same ADR too. These
+   639 differ only in columns the models never see (mostly AssignedRoomType, TotalOfSpecialRequests and ReservationStatusDate),
+   so they may be rooms booked together. Without the 867, the test MAE of tuned Random Forest goes from 7.80 to 8.04. The group check
+   always keeps training bookings like these in one fold.
 
 ### 6.4 How the steps are kept apart
 
@@ -241,7 +246,8 @@ given them would learn from information it cannot have when quoting a price.
 Random Forest is an ensemble model, as required. Each model has its own file in `src/regression/`
 (`linear_regression.py`, `random_forest.py`) with its baseline model and its search space. `python main.py train <model>`
 trains only that model, with the shared `src/tuning/train.py`, so they use the same pipeline, split and CV folds. The third
-model of the task is made by a teammate and is added the same way.
+model of the task (XGBoost) and the extra models (an Optuna-tuned XGBoost, a two-stage XGBoost, two neural networks and a
+stacking of XGBoost models) are made by a teammate and added the same way; the README lists their results.
 
 ### 7.2 Search space and optimization metric
 
@@ -251,14 +257,14 @@ model of the task is made by a teammate and is added the same way.
 
 | Model | Settings tried | Combinations |
 |---|---|---|
-| Linear Regression | Ridge (the same line with large weights penalized), alpha 0.01, 0.1, 1, 10, 100 | 5 |
+| Linear Regression | Ridge (the same line with large weights penalized), alpha 0.01, 0.1, 1, 10, 100; Huber (errors larger than epsilon count less), epsilon 1.1, 1.35, 1.75 | 8 |
 | Random Forest | n_estimators 100, 300 × max_depth 20, None × min_samples_leaf 1, 3 | 8 |
 
 ### 7.3 Best configurations
 
 | Model | Best settings |
 |---|---|
-| Linear Regression | Ridge, alpha 0.01 |
+| Linear Regression | Huber, epsilon 1.1 |
 | Random Forest | n_estimators 300, max_depth None, min_samples_leaf 1 |
 
 ## 8. Results
@@ -268,16 +274,19 @@ model of the task is made by a teammate and is added the same way.
 | Model | Version | CV MAE | ± (std of the 5 folds) | Train MAE | CV RMSE | CV R² | Seconds |
 |---|---|---|---|---|---|---|---|
 | Linear Regression | baseline | 13.538 | 0.091 | 13.472 | 20.043 | 0.743 | 4.8 |
-| Linear Regression | tuned | 13.542 | 0.090 | 13.476 | 20.045 | 0.743 | 20.1 |
+| Linear Regression | tuned | 13.211 | 0.124 | 13.129 | 20.111 | 0.742 | 990.6 |
 | Random Forest | baseline | 8.335 | 0.089 | 3.205 | 15.159 | 0.853 | 37.0 |
-| **Random Forest** | **tuned (selected)** | **8.293** | **0.090** | **3.158** | **15.115** | **0.854** | **439.7** |
+| **Random Forest** | **tuned (best of the two)** | **8.293** | **0.090** | **3.158** | **15.115** | **0.854** | **439.7** |
 
 ![Baseline vs tuned](outputs/baseline_vs_tuned.png)
 
-- **Linear Regression:** Ridge gives almost the same score (13.542, a little worse than the plain line). With 41,833
+- **Linear Regression:** Ridge gives almost the same score as the plain line (best 13.542, alpha 0.01). With 41,833
   rows and 159 columns the plain line barely overfits (train MAE 13.472), so the penalty has nothing to fix; a strong penalty
-  (alpha 100, CV MAE 13.795) makes it worse. A straight line cannot capture how season, room type and party
-  size combine, so its error stays the highest.
+  (alpha 100, CV MAE 13.795) makes it worse. Huber helps instead (13.538 → 13.211, better than Ridge in all 5 folds):
+  errors larger than epsilon count in proportion, not squared, so a few unusual prices pull the line less. The smallest
+  epsilon (1.1) is best on MAE; the largest (1.75) is best on RMSE (19.983), because RMSE punishes exactly the big errors
+  that Huber cares less about. A straight line cannot capture how season, room type and party size combine, so its
+  error stays the highest.
 - **Random Forest:** the defaults (100 trees, no depth limit) are already strong; 300 trees improve MAE by only
   0.042. Depth limits and bigger leaves make it worse: the price patterns are detailed.
 - **Stability:** the CV MAE changes little between folds (± 0.09), much less than the difference between
@@ -291,17 +300,34 @@ model of the task is made by a teammate and is added the same way.
 | Model | Version | Test MAE | Test MSE | Test RMSE | Test R² |
 |---|---|---|---|---|---|
 | Linear Regression | baseline | 13.379 | 393.153 | 19.828 | 0.747 |
-| Linear Regression | tuned | 13.382 | 393.189 | 19.829 | 0.747 |
+| Linear Regression | tuned | 13.080 | 397.093 | 19.927 | 0.744 |
 | Random Forest | baseline | 7.814 | 209.012 | 14.457 | 0.865 |
-| **Random Forest** | **tuned (selected)** | **7.802** | **208.677** | **14.446** | **0.866** |
+| **Random Forest** | **tuned (best of the two)** | **7.802** | **208.677** | **14.446** | **0.866** |
 
-The test scores are close to the CV scores, so the CV choice holds on new bookings. They are slightly better,
-likely because the final models learn from all training rows instead of 4/5 of them. The tuned versions are not chosen by these
+The test scores are close to the CV scores, so the CV choice holds on new bookings. The tuned versions are not chosen by these
 scores: the selection uses CV only (Section 10).
 
-![Selected model on the test set](outputs/selected_model_test.png)
+**Why are the test scores a little better than the CV scores?** This was checked once, after all choices were made. It changed no
+model and no setting, and it is not one of the commands (the Linear Regression row was redone after Huber was added). The 5 models of the CV were also scored on the test set (tuned versions, MAE):
 
-Left: real against predicted price. Middle: the errors, piled up around 0. Right (residual plot): the error of each booking against its
+| Model | CV | The 5 CV models on the test set | Final model on the test set | Gap: easier test set | Gap: more training data |
+|---|---|---|---|---|---|
+| Linear Regression | 13.211 | 13.095 | 13.080 | 0.116 | 0.015 |
+| **Random Forest** (best of the two) | 8.293 | 8.134 | 7.802 | 0.159 | 0.332 |
+
+- **More training data:** a CV model learns from 4/5 of the training rows, the final model from all of them. Random Forest gains the most,
+  probably because more rows also mean more similar bookings to learn from (Section 6.3, risk 9). Linear Regression gains almost nothing.
+- **A slightly easier test set:** the same 5 CV models make smaller errors on the test set than on their own folds. With 5 other 80/20
+  splits of all 52,287 bookings, the mean MAE is 7.952 for Random Forest (from 7.832 to 8.093), so
+  its 7.802 is a little lucky. Linear Regression is in line with the other splits: 13.188 (from 13.000 to 13.390).
+- **Not a sign of leakage:** no booking is in both parts, and no row of one part is an exact copy of a row of the other. The
+  preprocessing is fitted on training rows only, also inside every fold, and the tuning uses CV only. If one of these leaked, CV would
+  look better than the test, the opposite of what is seen here. Similar bookings help the CV and the test scores alike (85% and 87%
+  of the scored bookings have one); the group check (Section 8.3) is the stricter score.
+
+![Random Forest on the test set](outputs/random_forest_test.png)
+
+Random Forest (tuned) on the test set. Left: real against predicted price. Middle: the errors, piled up around 0. Right (residual plot): the error of each booking against its
 predicted price. Between 50 and 250 (99% of the predictions) the cloud is centered on 0, so the model is not systematically too high or
 too low there. At the two ends it is too low on average: by about 10 below 50 (43 bookings) and by about 7 above 250 (44 bookings).
 31 bookings are missed by more than 100.
@@ -315,19 +341,21 @@ too low there. At the two ends it is too low on average: by about 10 below 50 (4
 | Model | Version | CV MAE, normal folds | CV MAE, grouped folds | ± (std) | RMSE, grouped | R², grouped |
 |---|---|---|---|---|---|---|
 | Linear Regression | baseline | 13.538 | 13.681 | 0.366 | 20.200 | 0.739 |
-| Linear Regression | tuned | 13.542 | 13.684 | 0.364 | 20.201 | 0.739 |
+| Linear Regression | tuned | 13.211 | 13.382 | 0.377 | 20.260 | 0.737 |
 | Random Forest | baseline | 8.335 | 9.799 | 0.060 | 16.674 | 0.822 |
-| **Random Forest** | **tuned (selected)** | **8.293** | **9.754** | **0.076** | **16.601** | **0.824** |
+| **Random Forest** | **tuned (best of the two)** | **8.293** | **9.754** | **0.076** | **16.601** | **0.824** |
 
 - Random Forest loses the most (tuned 8.293 → 9.754): it uses the prices of similar bookings. Linear Regression
-  hardly changes (13.542 → 13.684).
-- **The order of the models is the same** (Random Forest, Linear Regression), so the selected model does not change.
+  hardly changes (13.211 → 13.382).
+- **The order of the models is the same** (Random Forest, Linear Regression), so the better of the two does not change.
 - **Reading:** the normal scores fit a hotel that already has bookings for that day and room; the grouped scores fit a new combination of
   agent, day and room.
 
 ### 8.4 Which inputs matter (`outputs/feature_importance.png`, made by `compare`)
 
 ![Feature importance](outputs/feature_importance.png)
+
+The figure also shows the teammate's models. Of the two models here:
 
 - **Random Forest:** the number of guests, the reserved room type, `TimeIndex`, the season (week) and agent 9 matter the most.
 - **Linear Regression** (size of the weight × spread of the column): the date columns. `ArrivalDateYear` and `TimeIndex` say nearly the same
@@ -347,25 +375,27 @@ too low there. At the two ends it is too low on average: by about 10 below 50 (4
 
 | Model | Columns | CV MAE | CV RMSE | CV R² | Seconds |
 |---|---|---|---|---|---|
-| Linear Regression | original (159) | 13.542 | 20.045 | 0.743 | 2.7 |
-| Linear Regression | PCA (32) | 17.001 | 24.739 | 0.609 | 2.7 |
-| Random Forest | original (159) | 8.293 | 15.115 | 0.854 | 81.8 |
-| Random Forest | PCA (32) | 12.413 | 19.727 | 0.751 | 240.9 |
+| Linear Regression | original (159) | 13.211 | 20.111 | 0.742 | 273.9 |
+| Linear Regression | PCA (32) | 16.821 | 24.864 | 0.605 | 4.0 |
+| Random Forest | original (159) | 8.293 | 15.115 | 0.854 | 83.6 |
+| Random Forest | PCA (32) | 12.413 | 19.727 | 0.751 | 251.5 |
 
 ![PCA explained variance](outputs/pca_explained_variance.png)
 
 - **Interpretation:** PCA makes both models clearly worse. Its components keep the directions where the inputs
   vary most, not the ones that matter for price, so the 5% of variance it drops can still hold price information.
   Each component also mixes many columns, so a tree can no longer split on one meaningful input such as the room type.
-  Random Forest also became slower (240.9 s vs 81.8 s). **The selected model therefore uses the original
+  Random Forest also became slower (251.5 s vs 83.6 s). **The selected model therefore uses the original
   columns.** The fitted PCA pipelines are saved as `artifacts/linear_regression_pca.joblib` and `artifacts/random_forest_pca.joblib`.
 
 ## 10. Model selection and deployment
 
 - **Rule:** the tuned model with the lowest 5-fold CV MAE on the training rows.
-- **Selected: Random Forest (tuned)**, CV MAE 8.293, test MAE 7.802, test RMSE 14.446, test R² 0.866. On average its
-  predicted price is about 7.8 off the real price per night (the median ADR is 105.3). It is the best of the two models here;
-  the third model of the task is added by a teammate and compared by the same rule.
+- **Best of the two models here: Random Forest (tuned)**, CV MAE 8.293, test MAE 7.802, test RMSE 14.446, test R² 0.866.
+  On average its predicted price is about 7.8 off the real price per night (the median ADR is 105.3).
+- **Selected for the task: the teammate's Optuna-tuned XGBoost (tuned)**, by the same rule over all trained models
+  (`python main.py compare`, `outputs/comparison.csv`): CV MAE 7.588, test MAE 7.087, test RMSE 13.321, test R² 0.886.
+  The stacking extra is not a candidate. `outputs/selected_model_test.png` shows it on the test set.
 - Both model families are reported, baseline and tuned, not only the best one.
 - **Saved artifacts** (`artifacts/`, made by `train` and `pca`): each file is a whole fitted pipeline (derived
   features, imputers, scaler, encoder, optional PCA, model), so inference uses exactly the preprocessing fitted
@@ -399,8 +429,8 @@ python main.py predict 5
 python -m unittest
 ```
 
-- Training takes about 25 seconds (Linear Regression) and 8 minutes (Random Forest);
-  `group` takes about 2 minutes and `pca` about 7. The trained models (`artifacts/`) are not in the ZIP;
+- Training takes about 16 minutes (Linear Regression, mostly the 3 Huber settings) and 8 minutes (Random Forest);
+  `group` and `pca` take about 10 minutes each. The trained models (`artifacts/`) are not in the ZIP;
   these commands make them again.
 
 ## 12. Limitations
@@ -410,5 +440,5 @@ python -m unittest
 - For a combination of agent, day and room that is new, expect an error closer to the group check (MAE about 9.8 in CV for
   Random Forest) than to the normal score (Section 8.3).
 - `Country` and the stay/party-size columns carry a small remaining leakage risk (Section 6.3, risks 5 and 6).
-- The grids are small (5 and 8 combinations) to keep training time reasonable; a wider search could improve
+- The grids are small (8 and 8 combinations) to keep training time reasonable; a wider search could improve
   Random Forest a little.

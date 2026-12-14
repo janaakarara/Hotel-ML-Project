@@ -1,9 +1,9 @@
 # Task A: Regression (predict ADR)
 
 This folder predicts the **ADR** (average daily rate: the price per night) of a City Hotel (H2) booking at the
-moment the booking is made. It compares three models (Linear Regression, Random Forest, and XGBoost), each in a baseline version (default settings) and a
-tuned version (grid search). Each model has its own file and is trained
-by its own command. The full write-up, with the leakage audit, is in [REPORT.md](REPORT.md) (also as `REPORT.pdf`).
+moment the booking is made. It compares three core models (Linear Regression, Random Forest, and XGBoost) and four extra
+models (an Optuna-tuned XGBoost, a two-stage XGBoost, and two neural networks), each in a baseline version (default
+settings) and a tuned version (a hyperparameter search). Each model has its own file and is trained by its own command. The full write-up, with the leakage audit, is in [REPORT.md](REPORT.md) (also as `REPORT.pdf`).
 
 - GitHub repository: https://github.com/janaakarara/Hotel-ML-Project
 - Submitted commit SHA: *(fill in when the ZIP is made: `git rev-parse HEAD`)*
@@ -21,10 +21,15 @@ pip install -r requirements.txt
 | Command | What it does |
 |---|---|
 | `python main.py analyze` | Data analysis: data quality, summary statistics, leakage evidence and plots |
-| `python main.py train linear_regression` | Trains and saves the baseline and tuned Linear Regression (about 25 seconds) |
+| `python main.py train linear_regression` | Trains and saves the baseline and tuned Linear Regression (about 16 minutes; the 3 Huber settings take most of it) |
 | `python main.py train random_forest` | Trains and saves the baseline and tuned Random Forest (about 8 minutes) |
 | `python main.py train xgboost` | Trains and saves the baseline and tuned XGBoost (about 10 minutes) |
-| `python main.py compare` | Compares the trained models, picks the best one and draws which inputs matter (train the models first) |
+| `python main.py train xgboost_tuned` | XGBoost tuned with Optuna and early stopping (about 2.3 hours) |
+| `python main.py train xgboost_two_stage` | Two-stage XGBoost: price tier first, then the ADR inside the tier (about 15 minutes) |
+| `python main.py train neural_network` | Neural network (PyTorch) on the same prepared columns (about 1.6 hours) |
+| `python main.py train neural_network_embeddings` | Neural network with embeddings for the text columns (not trained yet) |
+| `python main.py train xgboost_stacking` | The stacking extra: 3 XGBoost models combined (about 25 minutes) |
+| `python main.py compare` | Compares the trained models, picks the best one and draws which inputs matter (train the models first; the stacking extra is not a candidate) |
 | `python main.py group` | Trained models on folds that keep similar bookings together (train the models first) |
 | `python main.py pca` | Tuned models with and without PCA (train the models first) |
 | `python main.py predict 5` | Predicts the ADR of booking number 5 of the test set, next to its real ADR |
@@ -41,50 +46,72 @@ money per night, so lower is better.
 
 | Model | Baseline CV MAE | Tuned CV MAE | Best settings |
 |---|---|---|---|
-| Linear Regression | 13.538 | 13.542 | Ridge, alpha 0.01 |
-| **Random Forest (selected)** | 8.335 | **8.293** | 300 trees, no depth limit, min_samples_leaf 1 |
+| Linear Regression | 13.538 | 13.211 | Huber, epsilon 1.1 |
+| Random Forest | 8.335 | 8.293 | 300 trees, no depth limit, min_samples_leaf 1 |
 | XGBoost | 9.485 | 8.325 | 300 trees, max_depth 8, learning_rate 0.1, subsample 0.8, colsample_bytree 0.8, min_child_weight 1 |
+| **XGBoost, Optuna (selected)** | 9.485 | **7.588** | learning_rate 0.024, max_depth 12, subsample 0.93, colsample_bytree 0.56, up to 2,000 trees with early stopping |
+| XGBoost, two-stage | 8.226 | 8.053 | 3 price tiers, 300 trees per tier, max_depth 8, learning_rate 0.1 |
+| Neural network | 9.348 | 8.745 | 3 hidden layers (256, 128, 64), dropout 0.2, SmoothL1 loss on log ADR |
+
+The Optuna XGBoost starts from the same default XGBoost, so its baseline is the plain XGBoost baseline.
 
 Test set (10,454 bookings, used once per model; the scores are only reported):
 
 | Model | Version | MAE | RMSE | R² |
 |---|---|---|---|---|
 | Linear Regression | baseline | 13.379 | 19.828 | 0.747 |
-| Linear Regression | tuned | 13.382 | 19.829 | 0.747 |
+| Linear Regression | tuned | 13.080 | 19.927 | 0.744 |
 | Random Forest | baseline | 7.814 | 14.457 | 0.865 |
-| **Random Forest** | **tuned (selected)** | **7.802** | **14.446** | **0.866** |
+| Random Forest | tuned | 7.802 | 14.446 | 0.866 |
 | XGBoost | baseline | 9.248 | 14.874 | 0.857 |
 | XGBoost | tuned | 8.011 | 13.682 | 0.879 |
+| **XGBoost, Optuna** | **tuned (selected)** | **7.087** | **13.321** | **0.886** |
+| XGBoost, two-stage | baseline | 7.958 | 13.854 | 0.876 |
+| XGBoost, two-stage | tuned | 7.762 | 13.737 | 0.878 |
+| Neural network | baseline | 8.752 | 15.085 | 0.853 |
+| Neural network | tuned | 8.296 | 14.442 | 0.866 |
 
 `outputs/<model>_results.csv` also has the spread of the CV MAE over the 5 folds (`cv_MAE_std`) and the error on the rows the
-model learned from (`train_MAE`). With similar bookings kept in the same fold (`outputs/group_check.csv`), the order of the models is
-the same: Random Forest 9.754, Linear Regression 13.684 (tuned, CV MAE).
+model learned from (`train_MAE`). With similar bookings kept in the same fold (`outputs/group_check.csv`, run for the
+three core models and the stacking extra), XGBoost does better than Random Forest: XGBoost 9.230, Random Forest 9.754,
+Linear Regression 13.382 (tuned, CV MAE; the stacking extra 9.013). The group check and the PCA experiment retrained
+XGBoost on another computer with a newer xgboost version, so its normal CV MAE there is 8.337 instead of 8.325.
 
-Selection rule: the tuned model with the lowest cross-validated MAE. The test set never chooses anything.
+Selection rule: the tuned model with the lowest cross-validated MAE. The test set never chooses anything. The
+stacking extra is not a candidate. The Optuna search scores its settings on shuffled folds; with the grid XGBoost
+settings that gives 8.354 against 8.337 on the normal folds, so the comparison stays fair.
 
-Search space (`GridSearchCV`, every combination, 5-fold CV on the training set; it picks the lowest CV MAE and
-also records RMSE and R²). Each one is the `GRID` in the model's file in `src/regression/`. Every combination and
-its scores are in `outputs/<model>_search.csv`.
+Search space (5-fold CV on the training set; the lowest CV MAE wins, RMSE and R² are also recorded). Most models
+use `GridSearchCV` (every combination of the `GRID` in the model's file in `src/regression/`). The Optuna XGBoost
+uses Optuna (30 trials, TPE sampler, unpromising trials stopped early), and the embedding network uses
+`RandomizedSearchCV`. Every setting tried and its scores are in `outputs/<model>_search.csv`.
 
 | Model | Settings tried | Combinations |
 |---|---|---|
-| Linear Regression | Ridge, alpha 0.01, 0.1, 1, 10, 100 | 5 |
+| Linear Regression | Ridge, alpha 0.01, 0.1, 1, 10, 100; Huber, epsilon 1.1, 1.35, 1.75 | 8 |
 | Random Forest | n_estimators 100, 300 × max_depth 20, None × min_samples_leaf 1, 3 | 8 |
 | XGBoost | n_estimators 100, 300 × learning_rate 0.05, 0.1 × max_depth 6, 8 × subsample 0.8, 1.0 × colsample_bytree 0.8 × min_child_weight 1, 3 | 32 |
+| XGBoost, Optuna | learning_rate 0.01–0.1, max_depth 6–12, min_child_weight 1–10, subsample 0.6–0.95, colsample_bytree 0.5–0.9, colsample_bylevel 0.7–1, reg_alpha, reg_lambda, gamma, max_bin 128/256/512; trees set by early stopping (up to 2,000) | 30 trials |
+| XGBoost, two-stage | learning_rate 0.05, 0.1 × max_depth 6, 8 | 4 |
+| Neural network | hidden layers (256, 128) or (256, 128, 64) × dropout 0.1, 0.2 | 4 |
 
 The `seconds` column of `outputs/<model>_results.csv` is the training time: the 5-fold CV for the baseline,
 the whole grid search for the tuned version.
 
 PCA (`outputs/pca_comparison.csv`, `outputs/pca_explained_variance.png`): the tuned settings again, with PCA
 between the preprocessing and the model, the same 5-fold CV. 32 of the 159 prepared columns keep 95% of the
-variance. PCA makes both models worse, so the selected model uses the original columns.
+variance. PCA makes every model worse, so the selected model uses the original columns.
 
 | Model | Columns | CV MAE | CV RMSE | CV R² |
 |---|---|---|---|---|
-| Linear Regression | original (159) | 13.542 | 20.045 | 0.743 |
-| Linear Regression | PCA (32) | 17.001 | 24.739 | 0.609 |
+| Linear Regression | original (159) | 13.211 | 20.111 | 0.742 |
+| Linear Regression | PCA (32) | 16.821 | 24.864 | 0.605 |
 | Random Forest | original (159) | 8.293 | 15.115 | 0.854 |
 | Random Forest | PCA (32) | 12.413 | 19.727 | 0.751 |
+| XGBoost | original (159) | 8.337 | 14.212 | 0.871 |
+| XGBoost | PCA (32) | 11.413 | 18.178 | 0.789 |
+| XGBoost stacking (extra) | original (159) | 8.186 | 14.113 | 0.873 |
+| XGBoost stacking (extra) | PCA (32) | 10.956 | 17.828 | 0.797 |
 
 ## The files
 
@@ -102,9 +129,11 @@ pairs of the team, so their folders are not here.
 │   ├── config.py            reads config.yaml; the project folders; saves figures
 │   ├── data/                dataset.py (load and check H2.csv, clean, split), analysis.py (the data analysis)
 │   ├── features/            engineering.py (the input columns and the 13 extra features)
-│   ├── preprocessing/       pipeline.py (fill gaps, scale, one 0/1 column per category, then the model)
+│   ├── preprocessing/       pipeline.py (fill gaps, scale, one 0/1 column per category, then the model),
+│   │                        embeddings.py (the text columns as numbers for the embedding network)
 │   ├── regression/          one file per model, each with its model and grid: linear_regression.py,
-│   │                        random_forest.py, xgboost.py, xgboost_stacking.py (extra)
+│   │                        random_forest.py, xgboost.py, xgboost_tuned.py, xgboost_two_stage.py,
+│   │                        neural_network.py, neural_network_embeddings.py, xgboost_stacking.py (extra)
 │   ├── tuning/              train.py (baseline CV, grid search, test score, saving)
 │   ├── evaluation/          compare.py (comparison, selection, feature importance), group_check.py, pca.py (PCA experiment)
 │   └── inference/           predict.py (predictions from the saved selected model)
@@ -127,7 +156,7 @@ pairs of the team, so their folders are not here.
 4. **Leakage:** these columns are only known after the booking is made, so no model uses them:
    ReservationStatus, ReservationStatusDate, IsCanceled, AssignedRoomType, BookingChanges, DaysInWaitingList,
    RequiredCarParkingSpaces, TotalOfSpecialRequests. A test checks that none of them is an input.
-5. **Models** (`src/regression/`): only Linear Regression learns log(1 + ADR); its tuned version is Ridge. All
+5. **Models** (`src/regression/`): only Linear Regression learns log(1 + ADR); its tuned version is Huber. All
    random parts use the seed 42 from `config.yaml`, so every run gives the same numbers.
 
 ## Extras
@@ -153,4 +182,4 @@ Tuning (`GridSearchCV`, 5-fold CV on the training set) compares 3 meta-learners:
 | baseline | Ridge (`alpha=1.0`) | 8.176 | **14.064** | **0.874** | 7.854 | **13.495** | **0.883** | 240.8 |
 | **tuned** | **`HuberRegressor` (`max_iter=500`)** | **8.169** | 14.087 | 0.873 | **7.852** | 13.541 | 0.882 | 1269.9 |
 
-`HuberRegressor` achieves the lowest CV MAE (**8.169**) across all models in the repository because its loss limits the impact of large residual outliers when blending the three XGBoost predictions.
+`HuberRegressor` gives the lower CV MAE (**8.169**), but only 0.008 below the Ridge meta-learner, much less than the spread between folds (about 0.12). The stacking is not a candidate for the selected model: `python main.py compare` leaves it out.
