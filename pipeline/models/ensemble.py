@@ -5,10 +5,6 @@ import sys
 import time
 from pathlib import Path
 
-import joblib
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -19,22 +15,9 @@ from sklearn.ensemble import (
     VotingClassifier,
 )
 from sklearn.impute import SimpleImputer
-from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (
-    ConfusionMatrixDisplay,
-    PrecisionRecallDisplay,
-    RocCurveDisplay,
-    accuracy_score,
-    average_precision_score,
-    confusion_matrix,
-    f1_score,
-    precision_recall_curve,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.model_selection import cross_val_predict, cross_validate
+from sklearn.metrics import confusion_matrix
+from sklearn.model_selection import cross_val_predict
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
 
@@ -42,14 +25,15 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from config import ARTIFACTS_DIR, RANDOM_STATE, TARGET_CLASSIFICATION
+from config import ARTIFACTS_DIR, RANDOM_STATE, TARGET_CLASSIFICATION, TEST_SIZE, RF_HGB_THRESHOLD
+from pipeline.artifacts import dump_model, save_feature_importance, save_plots, save_results, save_table
 from pipeline.data import SCORING, get_cv, load_data, split_data
+from pipeline.evaluation import cv_metrics, test_metrics
+from pipeline.thresholds import choose_threshold
 
 OUTPUT_DIR = ROOT / ARTIFACTS_DIR / "classification" / "rf_hgb_ensemble_1.0"
 MODELS = ("random_forest", "hist_gradient_boosting", "ensemble")
-TEST_SIZE = 0.20
 THRESHOLD_MODE = "equal"
-TARGET_PRECISION = 0.75
 
 # "voting" averages the two probabilities (cheap, hard to overfit).
 # "stacking" trains a logistic-regression meta-model on out-of-fold
@@ -191,145 +175,6 @@ def serialize_params(name: str, model) -> str:
     return json.dumps(params, sort_keys=True, default=str)
 
 
-def cv_metrics(model, X, y, cv) -> dict:
-    scores = cross_validate(
-        model,
-        X,
-        y,
-        cv=cv,
-        scoring=SCORING,
-        n_jobs=1,
-        return_train_score=False,
-    )
-    summary = {}
-    for metric_name in SCORING:
-        fold_scores = scores[f"test_{metric_name}"]
-        summary[f"cv_{metric_name}_mean"] = float(fold_scores.mean())
-        summary[f"cv_{metric_name}_std"] = float(fold_scores.std())
-    return summary
-
-
-def test_metrics(model, X, y, threshold: float):
-    probability = model.predict_proba(X)[:, 1]
-    prediction = (probability >= threshold).astype(int)
-    metrics = {
-        "test_accuracy": accuracy_score(y, prediction),
-        "test_precision": precision_score(y, prediction, zero_division=0),
-        "test_recall": recall_score(y, prediction, zero_division=0),
-        "test_f1": f1_score(y, prediction, zero_division=0),
-        "test_roc_auc": roc_auc_score(y, probability),
-        "test_pr_auc": average_precision_score(y, probability),
-    }
-    return {k: float(v) for k, v in metrics.items()}, prediction, probability
-
-
-def choose_threshold(y_true, probability) -> tuple[float, float, float]:
-    precision, recall, thresholds = precision_recall_curve(y_true, probability)
-    precision, recall = precision[:-1], recall[:-1]
-
-    if THRESHOLD_MODE == "equal":
-        index = int(np.argmin(np.abs(precision - recall)))
-    elif THRESHOLD_MODE == "precision_target":
-        eligible = np.flatnonzero(precision >= TARGET_PRECISION)
-        index = int(eligible[0]) if len(eligible) else int(np.argmax(precision))
-    else:
-        raise ValueError(f"Unknown THRESHOLD_MODE: {THRESHOLD_MODE!r}")
-
-    return (
-        float(thresholds[index]),
-        float(precision[index]),
-        float(recall[index]),
-    )
-
-
-def save_plots(out: Path, y_test, results: dict) -> None:
-    n = len(results)
-    fig, axes = plt.subplots(1, n, figsize=(5 * n, 4.5))
-    for ax, (name, result) in zip(np.atleast_1d(axes), results.items()):
-        ConfusionMatrixDisplay.from_predictions(
-            y_test,
-            result["pred"],
-            display_labels=["Not canceled", "Canceled"],
-            ax=ax,
-            colorbar=False,
-        )
-        ax.set_title(f"{name}\nthreshold {result['threshold']:.2f}")
-    fig.tight_layout()
-    fig.savefig(out / "confusion_matrices.png", dpi=150)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(6, 5))
-    for name, result in results.items():
-        RocCurveDisplay.from_predictions(
-            y_test, result["proba"], name=name, ax=ax
-        )
-    ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
-    ax.set_title("ROC curve")
-    fig.tight_layout()
-    fig.savefig(out / "roc_curve.png", dpi=150)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(7, 5.5))
-    for name, result in results.items():
-        PrecisionRecallDisplay.from_predictions(
-            y_test, result["proba"], name=name, ax=ax
-        )
-        chosen = result["pred"]
-        ax.scatter(
-            recall_score(y_test, chosen),
-            precision_score(y_test, chosen, zero_division=0),
-            s=60,
-            zorder=3,
-            label=f"{name} threshold {result['threshold']:.2f}",
-        )
-    cancellation_rate = float(np.mean(y_test))
-    ax.axhline(
-        cancellation_rate,
-        color="k",
-        linestyle="--",
-        alpha=0.4,
-        label=f"random guess ({cancellation_rate:.2f})",
-    )
-    ax.set_title("Precision-recall curve")
-    ax.legend(loc="upper right", fontsize=8)
-    fig.tight_layout()
-    fig.savefig(out / "pr_curve.png", dpi=150)
-    plt.close(fig)
-
-
-def save_feature_importance(out: Path, model, name: str, X_test, y_test) -> None:
-    result = permutation_importance(
-        model,
-        X_test,
-        y_test,
-        scoring="average_precision",
-        n_repeats=5,
-        random_state=RANDOM_STATE,
-        n_jobs=-1,
-    )
-    table = (
-        pd.DataFrame({
-            "feature": X_test.columns,
-            "importance": result.importances_mean,
-            "importance_std": result.importances_std,
-        })
-        .sort_values("importance", ascending=False)
-        .reset_index(drop=True)
-    )
-    table.to_csv(out / f"{name}_feature_importance.csv", index=False)
-    plot_data = table.head(20).sort_values("importance")
-    fig, ax = plt.subplots(figsize=(10, max(6, 0.35 * len(plot_data))))
-    ax.barh(plot_data["feature"], plot_data["importance"], color="steelblue")
-    ax.set_title(f"{name} permutation importance (top 20)")
-    ax.set_xlabel("Mean drop in PR-AUC")
-    ax.grid(axis="x", linestyle="--", alpha=0.4)
-    fig.tight_layout()
-    fig.savefig(
-        out / f"{name}_feature_importance.png", dpi=150, bbox_inches="tight"
-    )
-    plt.close(fig)
-
-
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     X, y = load_data()
@@ -359,7 +204,8 @@ def main() -> None:
             n_jobs=-1,
         )[:, 1]
         threshold, oof_precision, oof_recall = choose_threshold(
-            y_train, oof_probability
+            y_train, oof_probability,
+            mode=THRESHOLD_MODE, target_precision=RF_HGB_THRESHOLD,
         )
         search_time = time.perf_counter() - search_started
         threshold_rows.append({
@@ -402,20 +248,23 @@ def main() -> None:
             f"test recall = {metrics['test_recall']:.4f}"
         )
 
-    pd.DataFrame(result_rows).to_csv(
-        OUTPUT_DIR / "classification_results.csv", index=False, float_format="%.4f"
-    )
-    pd.DataFrame(threshold_rows).to_csv(
-        OUTPUT_DIR / "threshold_selection.csv", index=False, float_format="%.6f"
-    )
+    save_results(result_rows, OUTPUT_DIR / "classification_results.csv",
+                 merge_key=None)
+    save_table(threshold_rows, OUTPUT_DIR / "threshold_selection.csv")
 
-    save_plots(OUTPUT_DIR, y_test, test_results)
+    save_plots(OUTPUT_DIR, y_test, test_results,
+               prefix="", display_name="", operating_points="per_result",
+               title_suffix="", confusion_title="threshold",
+               legend_fontsize=8, panel_width=5.0)
     save_feature_importance(
-        OUTPUT_DIR, fitted_models["ensemble"], "ensemble", X_test, y_test
+        OUTPUT_DIR, fitted_models["ensemble"], filename_prefix="ensemble",
+        title="ensemble permutation importance (top 20)",
+        xlabel="Mean drop in PR-AUC", kind="permutation",
+        X_test=X_test, y_test=y_test,
     )
 
     for name, model in fitted_models.items():
-        joblib.dump(model, OUTPUT_DIR / f"{name}_classifier.joblib", compress=3)
+        dump_model(model, OUTPUT_DIR / f"{name}_classifier.joblib", compress=3)
 
     ensemble_row = next(r for r in result_rows if r["model"] == "ensemble")
     ensemble_metrics = {
@@ -429,7 +278,7 @@ def main() -> None:
         "decision_threshold": {
             "mode": THRESHOLD_MODE,
             "target_precision": (
-                TARGET_PRECISION if THRESHOLD_MODE == "precision_target" else None
+                RF_HGB_THRESHOLD if THRESHOLD_MODE == "precision_target" else None
             ),
             "value": test_results["ensemble"]["threshold"],
         },

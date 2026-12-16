@@ -1,40 +1,51 @@
 {
   "best_params": {
-    "C": 1000,
-    "regularization": "l2",
-    "solver": "lbfgs",
-    "class_weight": "balanced",
-    "max_iter": 1000,
+    "C": 1,
+    "class_weight": null,
     "log_transform": true,
     "spline_knots": 5,
-    "interactions": true,
-    "threshold": 0.6363636399410115
+    "target_smooth": 10.0,
+    "numeric_scaler": "QuantileTransformer",
+    "interactions": "standard",
+    "threshold": 0.31313139911644094
   },
   "search_space": {
     "C": [
       0.01,
       0.1,
       1,
-      10,
-      100,
-      1000,
-      10000
+      10
+    ],
+    "class_weight": [
+      null,
+      "balanced",
+      {
+        "0": 1.0,
+        "1": 2.0
+      }
     ],
     "log_transform": [
-      false,
       true
     ],
-    "spline_knots": [
-      null,
+    "interactions": [
+      "off",
+      "standard",
+      "expanded"
+    ],
+    "spline": [
       5,
       10
     ],
-    "interactions": [
-      false,
-      true
+    "smooth": [
+      "auto",
+      10.0
+    ],
+    "scale": [
+      "StandardScaler",
+      "RobustScaler",
+      "QuantileTransformer(normal)"
     ]
   },
-  "scoring": "average_precision",
   "cv_folds": 5,
   "random_state": 42
 }

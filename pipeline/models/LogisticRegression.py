@@ -1,41 +1,23 @@
-"""Baseline and tuned logistic regression for hotel booking cancellation."""
 from __future__ import annotations
 
 import json
 import sys
 import time
 from pathlib import Path
-import joblib
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (
-    ConfusionMatrixDisplay,
-    PrecisionRecallDisplay,
-    RocCurveDisplay,
-    accuracy_score,
-    average_precision_score,
-    f1_score,
-    make_scorer,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
 from sklearn.model_selection import (
-    GridSearchCV,
     StratifiedKFold,
     TunedThresholdClassifierCV,
-    cross_validate,
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
     OneHotEncoder,
     PolynomialFeatures,
+    QuantileTransformer,
+    RobustScaler,
     SplineTransformer,
     StandardScaler,
     TargetEncoder,
@@ -45,31 +27,58 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from config import ARTIFACTS_DIR, RANDOM_STATE
+from config import ARTIFACTS_DIR, KNN_LOGREG_THRESHOLD, RANDOM_STATE
+from pipeline.artifacts import dump_model, logreg_preprocessing_summary, run_grid_search, save_best_params, save_grid_results, save_plots, save_results, short_params
 from pipeline.data import SCORING, get_cv, load_data, split_data
+from pipeline.evaluation import cv_metrics, test_metrics
+from pipeline.thresholds import precision_floor_scorer
 from pipeline.transformers import LogTransformer
 
 MODEL_NAME = "LogisticRegression"
-LOG_COLUMNS = ["LeadTime", "ADR"]  # right-skewed; log transform is off in the baseline
+LOG_COLUMNS = [ # log transform is a tuned option
+    "LeadTime",
+    "ADR",
+    "PreviousCancellations",
+    "PreviousBookingsNotCanceled",
+    "DaysInWaitingList",
+]
 HIGH_CARD_COLUMNS = ["Country", "Agent", "Company"]  # target encoded
 MAX_ITER = 1000
 # Columns combined in pairs when interactions are on
 INTERACTION_NUMERIC = ["LeadTime", "ADR", "TotalOfSpecialRequests"]
 INTERACTION_CATEGORICAL = ["MarketSegment", "DepositType", "CustomerType"]
-PRECISION_FLOOR = 0.65  # same threshold rule as KNN
-GRID_SCORING = "average_precision"  # PR-AUC: ranking quality, threshold-free
+# Expanded interaction set, searched as its own grid variant
+EXPANDED_INTERACTION_NUMERIC = INTERACTION_NUMERIC + [
+    "PreviousCancellations",
+    "DaysInWaitingList",
+]
+EXPANDED_INTERACTION_CATEGORICAL = INTERACTION_CATEGORICAL + [
+    "AssignedRoomType",
+    "Meal",
+]
+SAVE_OUTPUTS = True  # save or not
 
-def build_interactions(X: pd.DataFrame) -> Pipeline:
-    """Pairwise products of the selected columns (numeric ones scaled first)."""
-    numeric = [c for c in INTERACTION_NUMERIC if c in X.columns]
-    categorical = [c for c in INTERACTION_CATEGORICAL if c in X.columns]
+
+def _impute_scale(imputer, scaler=None) -> Pipeline:
+    steps = [("impute", imputer)]
+    if scaler is not None:
+        steps.append(("scale", scaler))
+    return Pipeline(steps)
+
+
+def build_interactions(
+    X: pd.DataFrame,
+    numeric_columns: list[str] | None = None,
+    categorical_columns: list[str] | None = None,
+) -> Pipeline:
+    numeric = [c for c in (numeric_columns or INTERACTION_NUMERIC) if c in X.columns]
+    categorical = [
+        c for c in (categorical_columns or INTERACTION_CATEGORICAL) if c in X.columns
+    ]
     base = ColumnTransformer([
         (
             "numeric",
-            Pipeline([
-                ("impute", SimpleImputer(strategy="median")),
-                ("scale", StandardScaler()),
-            ]),
+            _impute_scale(SimpleImputer(strategy="median"), StandardScaler()),
             numeric,
         ),
         (
@@ -91,21 +100,81 @@ def build_interactions(X: pd.DataFrame) -> Pipeline:
     ])
 
 
-PARAM_GRID = {
-    "classifier__C": [0.01, 0.1, 1, 10, 100, 1000, 10000],
-    "preprocessor__log_numeric__log__apply": [False, True],
-    # Curved effects for LOG_COLUMNS: off, or cubic splines with 5 or 10 knots
-    "preprocessor__log_numeric__spline": [
-        "passthrough",
-        SplineTransformer(n_knots=5, degree=3, knots="quantile"),
-        SplineTransformer(n_knots=10, degree=3, knots="quantile"),
-    ],
+# JSON-serializable summary of the search space below (for logreg_best_params.json).
+SEARCH_SPACE = {
+    "C": [0.01, 0.1, 1, 10],
+    "class_weight": [None, "balanced", "{0: 1.0, 1: 2.0}"],
+    "log_transform": [False, True],
+    "spline_knots": [None, 5, 10],
+    "target_smooth": ["auto", 10.0, 100.0],
+    "numeric_scaler": ["StandardScaler", "RobustScaler", "QuantileTransformer(normal)"],
+    "interactions": ["off", "standard", "expanded"],
 }
+# Classifier parameters actually tuned by the grid search in build_param_grid
+SEARCHED_PARAMS = ("C", "class_weight")
+
+
+def build_param_grid(X: pd.DataFrame) -> list[dict]:
+    
+    spline_5 = SplineTransformer(n_knots=5, degree=3, knots="quantile")
+    spline_10 = SplineTransformer(n_knots=10, degree=3, knots="quantile")
+    standard_interactions = build_interactions(X)
+    expanded_interactions = build_interactions(
+        X,
+        numeric_columns=EXPANDED_INTERACTION_NUMERIC,
+        categorical_columns=EXPANDED_INTERACTION_CATEGORICAL,
+    )
+    quantile_scaler = QuantileTransformer(
+        output_distribution="normal",
+        n_quantiles=1000,
+        subsample=10000,
+        random_state=RANDOM_STATE,
+    )
+
+    def block(**updates):
+        # Defaults = the previously tuned configuration.
+        params = {
+            "classifier__C": [1],
+            "classifier__class_weight": ["balanced"],
+            "preprocessor__log_numeric__log__apply": [True],
+            "preprocessor__log_numeric__spline": [spline_5],
+            "preprocessor__target__encode__smooth": ["auto"],
+            "preprocessor__numeric__scale": [StandardScaler()],
+            "preprocessor__interactions": [standard_interactions],
+        }
+        params.update(updates)
+        return params
+
+    return [
+        # 1) Core L2 grid: regularization, class weighting, log/spline, interactions.
+        #    4 C values x 3 class weights x 2 log x 3 spline x 2 interactions = 144
+        block(
+            classifier__C=[0.01, 0.1, 1, 10],
+            classifier__class_weight=[None, "balanced", {0: 1.0, 1: 2.0}],
+            preprocessor__log_numeric__log__apply=[False, True],
+            preprocessor__log_numeric__spline=["passthrough", spline_5, spline_10],
+            preprocessor__interactions=["drop", standard_interactions],
+        ),
+        # 2) Preprocessing variants around the tuned configuration:
+        #    target-encoder smoothing, numeric scaler, expanded interactions.
+        #    3 C x 3 smooth x 3 scalers x 2 interactions = 54
+        block(
+            classifier__C=[0.1, 1, 10],
+            preprocessor__target__encode__smooth=["auto", 10.0, 100.0],
+            preprocessor__numeric__scale=[
+                StandardScaler(),
+                RobustScaler(),
+                quantile_scaler,
+            ],
+            preprocessor__interactions=[standard_interactions, expanded_interactions],
+        ),
+    ]
 
 
 # Pipeline
-def build_pipeline(X: pd.DataFrame, class_weight: str | None = None) -> Pipeline:
-    """Full model: preprocessing + logistic regression."""
+def build_pipeline(
+    X: pd.DataFrame, class_weight: str | dict[int, float] | None = None
+) -> Pipeline:
     log_cols = [c for c in LOG_COLUMNS if c in X.columns]
     numeric_cols = [
         c for c in X.select_dtypes(include="number").columns if c not in log_cols
@@ -118,10 +187,7 @@ def build_pipeline(X: pd.DataFrame, class_weight: str | None = None) -> Pipeline
         transformers=[
             (
                 "numeric",
-                Pipeline([
-                    ("impute", SimpleImputer(strategy="median")),
-                    ("scale", StandardScaler()),
-                ]),
+                _impute_scale(SimpleImputer(strategy="median"), StandardScaler()),
                 numeric_cols,
             ),
             (
@@ -167,112 +233,8 @@ def build_pipeline(X: pd.DataFrame, class_weight: str | None = None) -> Pipeline
 
 
 # Evaluation
-def cv_metrics(model: Pipeline, X, y, cv) -> dict:
-    res = cross_validate(model, X, y, cv=cv, scoring=SCORING)
-    out = {}
-    for name in SCORING:
-        out[f"cv_{name}_mean"] = float(res[f"test_{name}"].mean())
-        out[f"cv_{name}_std"] = float(res[f"test_{name}"].std())
-    return out
-
-
-def test_metrics(model: Pipeline, X, y):
-    pred = model.predict(X)
-    proba = model.predict_proba(X)[:, 1]
-    metrics = {
-        "test_accuracy": accuracy_score(y, pred),
-        "test_precision": precision_score(y, pred, zero_division=0),
-        "test_recall": recall_score(y, pred, zero_division=0),
-        "test_f1": f1_score(y, pred, zero_division=0),
-        "test_roc_auc": roc_auc_score(y, proba),
-        "test_pr_auc": average_precision_score(y, proba),
-    }
-    return {k: float(v) for k, v in metrics.items()}, pred, proba
-
-
-def short_params(model: Pipeline, threshold: float = 0.5) -> dict:
-    clf = model.named_steps["classifier"]
-    steps = model.named_steps["preprocessor"].transformers[1][1].named_steps
-    spline = steps["spline"]
-    interactions = model.named_steps["preprocessor"].transformers[-1][1]
-    return {
-        "C": clf.C,
-        "regularization": "l2",
-        "solver": clf.solver,
-        "class_weight": clf.class_weight,
-        "max_iter": clf.max_iter,
-        "log_transform": bool(steps["log"].apply),
-        "spline_knots": None if spline == "passthrough" else spline.n_knots,
-        "interactions": interactions != "drop",
-        "threshold": threshold,
-    }
-
-
-def save_results(rows: list[dict], path: Path) -> None:
-    """Write the rows, keeping any other configs already saved in the file."""
-    new = pd.DataFrame(rows)
-    if path.exists():
-        old = pd.read_csv(path)
-        old = old[~old["config"].isin(new["config"])]
-        new = pd.concat([new, old], ignore_index=True)
-    new.to_csv(path, index=False, float_format="%.4f")
-
-
-def save_plots(out: Path, y_test, results: dict) -> None:
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
-    for ax, (label, r) in zip(axes, results.items()):
-        ConfusionMatrixDisplay.from_predictions(
-            y_test, r["pred"], display_labels=["Not canceled", "Canceled"],
-            ax=ax, colorbar=False,
-        )
-        ax.set_title(f"LogReg {label} - confusion matrix (test)")
-    fig.tight_layout()
-    fig.savefig(out / "logreg_confusion_matrices.png", dpi=150)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(6, 5))
-    for label, r in results.items():
-        RocCurveDisplay.from_predictions(
-            y_test, r["proba"], name=f"LogReg {label}", ax=ax
-        )
-    ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
-    ax.set_title("Logistic regression ROC curve (test)")
-    fig.tight_layout()
-    fig.savefig(out / "logreg_roc_curve.png", dpi=150)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(7, 5.5))
-    for label, r in results.items():
-        PrecisionRecallDisplay.from_predictions(
-            y_test, r["proba"], name=f"LogReg {label}", ax=ax
-        )
-    # Operating point of each model at its own threshold
-    for label, r in results.items():
-        ax.scatter(
-            recall_score(y_test, r["pred"]),
-            precision_score(y_test, r["pred"], zero_division=0),
-            s=60, zorder=3, label=f"{label} threshold {r['threshold']:.2f}",
-        )
-    rate = float(y_test.mean())
-    ax.axhline(rate, color="k", linestyle="--", alpha=0.4,
-               label=f"random guess ({rate:.2f})")
-    ax.set_title("Logistic regression precision-recall curve (test)")
-    ax.legend(loc="upper right")
-    fig.tight_layout()
-    fig.savefig(out / "logreg_pr_curve.png", dpi=150)
-    plt.close(fig)
-
-
-def recall_at_precision_floor(y_true, y_pred) -> float:
-    """Recall if precision meets the floor, otherwise 0."""
-    if precision_score(y_true, y_pred, zero_division=0) < PRECISION_FLOOR:
-        return 0.0
-    return recall_score(y_true, y_pred, zero_division=0)
-
-
 def main() -> None:
     out = ROOT / ARTIFACTS_DIR / "classification" / "logistic_regression"
-    out.mkdir(parents=True, exist_ok=True)
 
     X, y = load_data()
     print(f"Rows: {len(X):,} | features: {X.shape[1]} | cancel rate: {y.mean():.2%}")
@@ -290,33 +252,27 @@ def main() -> None:
     base_fit_time = time.perf_counter() - t0
     base_test, base_pred, base_proba = test_metrics(baseline, X_test, y_test)
 
-    # ------- Tuned (balanced classes + grid search + tuned threshold) ------------
+    # ------- Tuned (grid search + tuned threshold) -------------------------------
     print("[2/2] Tuned logistic regression: grid search ...")
-    grid = GridSearchCV(
-        build_pipeline(X_train, class_weight="balanced"),
-        param_grid={
-            **PARAM_GRID,
-            # Interactions: off or on (depends on the data columns)
-            "preprocessor__interactions": ["drop", build_interactions(X_train)],
-        },
-        scoring=SCORING,
-        refit="pr_auc",
-        cv=cv,
-        n_jobs=4,  # run the fits in parallel on the CPU cores
-        verbose=2,
-    )
     t0 = time.perf_counter()
-    grid.fit(X_train, y_train)
+    grid = run_grid_search(
+        build_pipeline(X_train), build_param_grid(X_train), X_train, y_train,
+        cv=cv, scoring=SCORING, refit="pr_auc",
+        n_jobs=4, verbose=2,  # run the fits in parallel on the CPU cores
+    )
     grid_time = time.perf_counter() - t0
-    best = short_params(grid.best_estimator_)
-    print(f"  Best: C={best['C']}, log={best['log_transform']}, "
-          f"spline_knots={best['spline_knots']}, interactions={best['interactions']} "
+    best = short_params(grid.best_estimator_, names=SEARCHED_PARAMS, extra=logreg_preprocessing_summary(grid.best_estimator_))
+    print(f"  Best: C={best['C']}, class_weight={best['class_weight']}, "
+          f"log={best['log_transform']}, spline_knots={best['spline_knots']}, "
+          f"interactions={best['interactions']}, "
+          f"target_smooth={best['target_smooth']}, "
+          f"numeric_scaler={best['numeric_scaler']} "
           f"| CV PR-AUC = {grid.best_score_:.4f}")
 
-    print(f"  Tuning decision threshold (precision floor {PRECISION_FLOOR}) ...")
+    print(f"  Tuning decision threshold (precision floor {KNN_LOGREG_THRESHOLD}) ...")
     tuned = TunedThresholdClassifierCV(
         grid.best_estimator_,
-        scoring=make_scorer(recall_at_precision_floor),
+        scoring=precision_floor_scorer(),
         cv=cv,
     )
     t0 = time.perf_counter()
@@ -325,70 +281,56 @@ def main() -> None:
     search_time = grid_time + threshold_time
     threshold = float(tuned.best_threshold_)
     if tuned.best_score_ == 0:
-        print(f"  WARNING: no threshold reached precision {PRECISION_FLOOR}")
+        print(f"  WARNING: no threshold reached precision {KNN_LOGREG_THRESHOLD}")
     print(f"  Chosen threshold: {threshold:.4f}")
     tuned_cv = cv_metrics(tuned, X_train, y_train, cv)
     tuned_test, tuned_pred, tuned_proba = test_metrics(tuned, X_test, y_test)
-    best_params = short_params(tuned.estimator_, threshold)
+    best_params = {**short_params(tuned.estimator_, names=SEARCHED_PARAMS, extra=logreg_preprocessing_summary(tuned.estimator_)), "threshold": threshold}
 
     # ---------------- Save -------------------------------------------------------
     rows = [
         {
             "task": "classification", "model": MODEL_NAME, "config": "baseline",
-            "params": json.dumps(short_params(baseline)), "selection_metric": "",
+            "params": json.dumps(short_params(baseline, names=SEARCHED_PARAMS, extra=logreg_preprocessing_summary(baseline))),
             "fit_time_s": base_fit_time, "search_time_s": 0.0,
             **base_cv, **base_test,
         },
         {
             "task": "classification", "model": MODEL_NAME, "config": "tuned",
             "params": json.dumps(best_params),
-            "selection_metric": f"PR-AUC (grid search), recall at precision >= {PRECISION_FLOOR} (threshold)",
-            # the tuned wrapper's fit includes the threshold search
             "fit_time_s": threshold_time, "search_time_s": search_time,
             **tuned_cv, **tuned_test,
         },
     ]
-    save_results(rows, out / "logreg_classification_results.csv")
-    (out / "logreg_best_params.json").write_text(
-        json.dumps(
-            {
-                "best_params": best_params,
-                "search_space": {
-                    "C": PARAM_GRID["classifier__C"],
-                    "log_transform": PARAM_GRID[
-                        "preprocessor__log_numeric__log__apply"
-                    ],
-                    "spline_knots": [None, 5, 10],
-                    "interactions": [False, True],
-                },
-                "scoring": GRID_SCORING,
-                "cv_folds": cv.n_splits,
-                "random_state": RANDOM_STATE,
+    if SAVE_OUTPUTS:
+        out.mkdir(parents=True, exist_ok=True)
+        save_results(rows, out / "logreg_classification_results.csv",
+                     merge_key="config")
+        save_best_params(out / "logreg_best_params.json", {
+            "best_params": best_params,
+            "search_space": SEARCH_SPACE,
+            "cv_folds": cv.n_splits,
+            "random_state": RANDOM_STATE,
+        })
+        save_grid_results(
+            grid, out / "logreg_grid_search_results.csv",
+            rank_metric="pr_auc", extra_columns=("mean_fit_time", "mean_score_time"),
+            param_labelers={
+                "param_preprocessor__interactions": lambda v: (
+                    "off" if str(v) == "drop"
+                    else "expanded" if "PreviousCancellations" in str(v)
+                    else "standard"
+                )
             },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    results = dict(grid.cv_results_)
-    results["param_preprocessor__interactions"] = [
-        "off" if str(v) == "drop" else "on"
-        for v in results["param_preprocessor__interactions"]
-    ]
-    keep = [
-        c for c in results
-        if c.startswith(("param_", "mean_test_", "std_test_", "rank_test_"))
-    ] + ["mean_fit_time"]
-    (
-        pd.DataFrame(results)[keep]
-        .sort_values("rank_test_pr_auc")
-        .to_csv(out / "logreg_grid_search_results.csv", index=False)
-    )
-    save_plots(out, y_test, {
-        "baseline": {"pred": base_pred, "proba": base_proba, "threshold": 0.5},
-        "tuned": {"pred": tuned_pred, "proba": tuned_proba, "threshold": threshold},
-    })
-    joblib.dump(baseline, out / "logreg_classifier_baseline.joblib", compress=3)
-    joblib.dump(tuned, out / "logreg_classifier_tuned.joblib", compress=3)
+        )
+        save_plots(out, y_test, {
+            "baseline": {"pred": base_pred, "proba": base_proba, "threshold": 0.5},
+            "tuned": {"pred": tuned_pred, "proba": tuned_proba, "threshold": threshold},
+        }, prefix="logreg", display_name="LogReg", operating_points="per_result")
+        dump_model(baseline, out / "logreg_classifier_baseline.joblib", compress=3)
+        dump_model(tuned, out / "logreg_classifier_tuned.joblib", compress=3)
+    else:
+        print("\nSkipping file saving (SAVE_OUTPUTS=False).")
 
     print("\n=== Logistic regression results ===")
     print(f"  {'metric':<10} {'base CV':>8} {'tuned CV':>9} {'base test':>10} {'tuned test':>11}")
@@ -397,11 +339,12 @@ def main() -> None:
               f"{tuned_cv[f'cv_{name}_mean']:>9.4f} "
               f"{base_test[f'test_{name}']:>10.4f} "
               f"{tuned_test[f'test_{name}']:>11.4f}")
-    print(f"\nSaved to: {out.resolve()}")
+    if SAVE_OUTPUTS:
+        print(f"\nSaved to: {out.resolve()}")
 
 
 if __name__ == "__main__":
     # Run through the package path so the saved models can be loaded elsewhere.
     from pipeline.models.LogisticRegression import main as _main
 
-    _main()
+    _main() 

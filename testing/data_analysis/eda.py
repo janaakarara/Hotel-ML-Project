@@ -1,26 +1,22 @@
-
 import os
 import sys
+from pathlib import Path
+
 import pandas as pd
 import numpy as np
 
-# Ensure project root is in Python path
-sys.path.append(os.path.abspath(os.path.dirname(__file__)))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from src.data_loader import load_data
-from config import BASE_DIR
-
-
-OUTPUT_REPORT_PATH = os.path.join(
-    BASE_DIR, "outputs", "eda_data_report.md"
-)
-
+from config import DATA_FILE
+OUTPUT_REPORT_PATH = ROOT / "outputs" / "eda_data_report.md"
 
 def generate_eda_report():
     os.makedirs(os.path.dirname(OUTPUT_REPORT_PATH), exist_ok=True)
 
     # Always analyze the raw source file for this report.
-    data_file = os.path.join("data", "raw", "H2.csv")
+    data_file = ROOT / DATA_FILE
 
     if not os.path.exists(data_file):
         print(f"[ERROR] CSV file not found: {data_file}")

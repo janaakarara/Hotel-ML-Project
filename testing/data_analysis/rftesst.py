@@ -11,12 +11,11 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
-from config import ARTIFACTS_DIR, DATA_FILE, RANDOM_STATE, TARGET_CLASSIFICATION
+from config import ARTIFACTS_DIR, DATA_FILE, RANDOM_STATE, TARGET_CLASSIFICATION, TEST_SIZE
 
 
 EXCLUDED_FEATURES = ["ReservationStatus", "ReservationStatusDate"]
 BINARY_FEATURE = "PreviousBookingsNotCanceled"
-TEST_SIZE = 0.2
 
 
 def main() -> None:

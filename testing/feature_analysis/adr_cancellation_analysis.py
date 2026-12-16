@@ -5,6 +5,9 @@ import pandas as pd
 from scipy.stats import pointbiserialr
 from config import DATA_FILE , ARTIFACTS_DIR
 
+# config.ARTIFACTS_DIR is a relative string; anchor it to the project root as a Path
+ARTIFACTS_DIR = Path(__file__).resolve().parents[2] / ARTIFACTS_DIR
+
 
 SUMMARY_CSV = ARTIFACTS_DIR / "adr_cancellation_summary.csv"
 RATE_CHART = ARTIFACTS_DIR / "adr_cancellation_rate_chart.png"

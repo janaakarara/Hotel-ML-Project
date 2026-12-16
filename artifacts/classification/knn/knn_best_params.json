@@ -9,7 +9,7 @@
       "categorical": 0.5
     },
     "lda": false,
-    "threshold": 0.4444444444444445
+    "threshold": 0.393939393939394
   },
   "search_space": {
     "classifier__n_neighbors": [

@@ -1,6 +1,7 @@
 pandas
 numpy
 scikit-learn
+scipy
 xgboost
 optuna
 matplotlib
@@ -8,3 +9,4 @@ seaborn
 joblib
 pyyaml
 streamlit
+torch

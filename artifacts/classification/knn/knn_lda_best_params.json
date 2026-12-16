@@ -1,12 +1,12 @@
 {
   "best_params": {
-    "n_neighbors": 101,
+    "n_neighbors": 151,
     "weights": "uniform",
     "p": 1,
     "log_transform": true,
     "feature_weights": null,
     "lda": true,
-    "threshold": 0.45544554729654335
+    "threshold": 0.30483643575148145
   },
   "search_space": {
     "classifier__n_neighbors": [

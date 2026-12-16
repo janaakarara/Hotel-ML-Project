@@ -1,11 +1,9 @@
 from __future__ import annotations
 import pandas as pd
 from sklearn.model_selection import StratifiedKFold, train_test_split
-from config import DATA_FILE, RANDOM_STATE, TARGET_CLASSIFICATION
+from config import DATA_FILE, N_SPLITS, RANDOM_STATE, TARGET_CLASSIFICATION, TEST_SIZE
 from pipeline.preprocess import preprocess
 
-TEST_SIZE = 0.2
-N_SPLITS = 5
 ID_LIKE_COLUMNS = ["Agent", "Company"]  # IDs: must be treated as categories
 
 SCORING = {
