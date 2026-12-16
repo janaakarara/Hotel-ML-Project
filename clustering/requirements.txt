@@ -1,8 +1,0 @@
-﻿pandas
-numpy
-scikit-learn
-scipy
-matplotlib
-seaborn
-pyyaml
-pytest
