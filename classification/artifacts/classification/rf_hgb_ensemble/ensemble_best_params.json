@@ -1,0 +1,15 @@
+{
+  "best_params": {
+    "kind": "voting",
+    "weights": [
+      2,
+      1
+    ]
+  },
+  "decision_threshold": 0.5561329670176899,
+  "baseline_threshold": 0.5946405806962349,
+  "threshold_mode": "precision_target",
+  "target_precision": 0.7,
+  "cv_folds": 5,
+  "test_size": 0.2
+}

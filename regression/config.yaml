@@ -1,0 +1,7 @@
+# Settings shared by the whole project. The search space of each model is in its own file in src/regression/.
+seed: 42                     # fixed seed: the same split and the same models on every run
+data_file: data/H2.csv       # the City Hotel bookings
+test_size: 0.2               # share of the bookings kept for the final test
+cv_folds: 5                  # folds of the cross-validation used to compare and tune the models
+rare_category_share: 0.001   # categories in fewer training rows than this share one "infrequent" column
+pca_variance: 0.95           # PCA keeps the fewest components that hold this share of the variance

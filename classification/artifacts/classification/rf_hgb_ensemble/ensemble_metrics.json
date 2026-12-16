@@ -1,0 +1,154 @@
+{
+  "model": "voting_ensemble_rf_hgb",
+  "target": "IsCanceled",
+  "random_state": 42,
+  "hyperparameters": {
+    "hist_gradient_boosting": {
+      "class_weight": {
+        "0": 1.0,
+        "1": 2.5
+      },
+      "early_stopping": true,
+      "interaction_cst": null,
+      "l2_regularization": 1.0,
+      "learning_rate": 0.1,
+      "loss": "log_loss",
+      "max_bins": 255,
+      "max_depth": null,
+      "max_features": 1.0,
+      "max_iter": 200,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 50,
+      "monotonic_cst": null,
+      "n_iter_no_change": 30,
+      "random_state": 42,
+      "scoring": "loss",
+      "tol": 1e-07,
+      "validation_fraction": 0.1,
+      "verbose": 0,
+      "warm_start": false
+    },
+    "kind": "voting",
+    "members": [
+      "random_forest",
+      "hist_gradient_boosting"
+    ],
+    "random_forest": {
+      "class_weight": {
+        "0": 1.0,
+        "1": 2.5
+      },
+      "max_depth": null,
+      "max_features": "sqrt",
+      "min_samples_leaf": 1,
+      "min_samples_split": 5,
+      "n_estimators": 500,
+      "random_state": 42
+    },
+    "weights": [
+      2,
+      1
+    ]
+  },
+  "ensemble_grid_search": {
+    "selection": "best voting (over weights grid) vs stacking, same CV folds/refit; ties keep voting",
+    "member_joblibs": {
+      "random_forest": "random_forest_classifier_tuned.joblib",
+      "hist_gradient_boosting": "hist_gradient_boosting_classifier_tuned.joblib"
+    },
+    "baseline": {
+      "kind": "voting",
+      "weights": [
+        1,
+        1
+      ]
+    },
+    "kinds": [
+      "voting",
+      "stacking"
+    ],
+    "voting_weights_candidates_rf_hgb": [
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "stacking_candidates": "single fixed candidate (logistic regression meta-model)",
+    "refit_metric": "f1",
+    "best_kind": "voting",
+    "best_weights_rf_hgb": [
+      2,
+      1
+    ],
+    "best_score": 0.7229845227315741,
+    "search_time_s": 580.7809313999896,
+    "results_files": {
+      "voting": "ensemble_voting_grid_search_results.csv",
+      "stacking": "ensemble_stacking_grid_search_results.csv"
+    }
+  },
+  "test_size": 0.2,
+  "train_rows": 42588,
+  "test_rows": 10647,
+  "decision_threshold": {
+    "mode": "precision_target",
+    "target_precision": 0.7,
+    "value": 0.5561329670176899,
+    "baseline_value": 0.5946405806962349
+  },
+  "test_set_performance": {
+    "accuracy": 0.8249272095425941,
+    "precision": 0.6954359274429491,
+    "recall": 0.7428125,
+    "f1_score": 0.7183439105469931,
+    "roc_auc": 0.8961505262186116,
+    "pr_auc": 0.7938095650051771,
+    "confusion_matrix": [
+      [
+        6406,
+        1041
+      ],
+      [
+        823,
+        2377
+      ]
+    ]
+  },
+  "cross_validation": {
+    "folds": 5,
+    "metrics": {
+      "accuracy": {
+        "mean": 0.8164741963388942,
+        "std": 0.003004702136984191
+      },
+      "precision": {
+        "mean": 0.6617074583421885,
+        "std": 0.0052120600396761965
+      },
+      "recall": {
+        "mean": 0.7967968750000001,
+        "std": 0.003299798762803571
+      },
+      "f1": {
+        "mean": 0.7229845227315741,
+        "std": 0.0036744456277367746
+      },
+      "roc_auc": {
+        "mean": 0.8962385777574795,
+        "std": 0.002691345055207833
+      },
+      "pr_auc": {
+        "mean": 0.7924447084645196,
+        "std": 0.0073312864116292925
+      }
+    }
+  }
+}

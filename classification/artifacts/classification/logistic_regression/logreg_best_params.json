@@ -1,0 +1,51 @@
+{
+  "best_params": {
+    "C": 1,
+    "class_weight": null,
+    "log_transform": true,
+    "spline_knots": 5,
+    "target_smooth": 10.0,
+    "numeric_scaler": "QuantileTransformer",
+    "interactions": "standard",
+    "threshold": 0.31313139911644094
+  },
+  "search_space": {
+    "C": [
+      0.01,
+      0.1,
+      1,
+      10
+    ],
+    "class_weight": [
+      null,
+      "balanced",
+      {
+        "0": 1.0,
+        "1": 2.0
+      }
+    ],
+    "log_transform": [
+      true
+    ],
+    "interactions": [
+      "off",
+      "standard",
+      "expanded"
+    ],
+    "spline": [
+      5,
+      10
+    ],
+    "smooth": [
+      "auto",
+      10.0
+    ],
+    "scale": [
+      "StandardScaler",
+      "RobustScaler",
+      "QuantileTransformer(normal)"
+    ]
+  },
+  "cv_folds": 5,
+  "random_state": 42
+}

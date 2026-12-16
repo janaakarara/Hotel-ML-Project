@@ -1,0 +1,34 @@
+{
+  "best_params": {
+    "n_neighbors": 151,
+    "weights": "uniform",
+    "p": 1,
+    "log_transform": true,
+    "feature_weights": null,
+    "lda": true,
+    "threshold": 0.30483643575148145
+  },
+  "search_space": {
+    "classifier__n_neighbors": [
+      21,
+      41,
+      61,
+      101,
+      151
+    ],
+    "classifier__weights": [
+      "uniform",
+      "distance"
+    ],
+    "classifier__p": [
+      1
+    ],
+    "preprocessor__log_numeric__log__apply": [
+      true,
+      false
+    ]
+  },
+  "scoring": "pr_auc",
+  "cv_folds": 5,
+  "random_state": 42
+}

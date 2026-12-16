@@ -1,0 +1,3 @@
+model,version,settings,cv_MAE,cv_MAE_std,train_MAE,cv_RMSE,cv_R2,seconds,test_MAE,test_MSE,test_RMSE,test_R2
+neural_network_embeddings,baseline,"plain embedding MLP, raw target, L1",9.52317578728584,0.0724507344835741,7.944253267045954,16.081031568756323,0.8347710626160099,927.2,9.025095179564916,232.46150514548958,15.246688333716591,0.8501825302075229
+neural_network_embeddings,tuned,"{'weight_decay': 0.001, 'target_transform': 'log_standard', 'loss': 'smooth_l1', 'learning_rate': 0.001, 'hidden_layer_sizes': (256, 128, 64), 'dropout': 0.2, 'beta': 0.1, 'batchnorm': True, 'batch_size': 512}",8.777029723621997,0.11712573032639623,6.815927276442875,15.290909182745228,0.8506330639829415,52128.1,8.219416114514477,208.4726253312646,14.438581139823421,0.8656429535351344
