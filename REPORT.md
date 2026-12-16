@@ -273,16 +273,16 @@ stacking of XGBoost models) are made by a teammate and added the same way; the R
 
 | Model | Version | CV MAE | ± (std of the 5 folds) | Train MAE | CV RMSE | CV R² | Seconds |
 |---|---|---|---|---|---|---|---|
-| Linear Regression | baseline | 13.538 | 0.091 | 13.472 | 20.043 | 0.743 | 4.8 |
-| Linear Regression | tuned | 13.211 | 0.124 | 13.129 | 20.111 | 0.742 | 990.6 |
-| Random Forest | baseline | 8.335 | 0.089 | 3.205 | 15.159 | 0.853 | 37.0 |
-| **Random Forest** | **tuned (best of the two)** | **8.293** | **0.090** | **3.158** | **15.115** | **0.854** | **439.7** |
+| Linear Regression | baseline | 13.538 | 0.091 | 13.472 | 20.043 | 0.743 | 11.1 |
+| Linear Regression | tuned | 13.212 | 0.125 | 13.129 | 20.111 | 0.742 | 3083.4 |
+| Random Forest | baseline | 8.335 | 0.089 | 3.205 | 15.159 | 0.853 | 68.7 |
+| **Random Forest** | **tuned (best of the two)** | **8.293** | **0.090** | **3.158** | **15.115** | **0.854** | **910.9** |
 
 ![Baseline vs tuned](outputs/baseline_vs_tuned.png)
 
 - **Linear Regression:** Ridge gives almost the same score as the plain line (best 13.542, alpha 0.01). With 41,833
   rows and 159 columns the plain line barely overfits (train MAE 13.472), so the penalty has nothing to fix; a strong penalty
-  (alpha 100, CV MAE 13.795) makes it worse. Huber helps instead (13.538 → 13.211, better than Ridge in all 5 folds):
+  (alpha 100, CV MAE 13.795) makes it worse. Huber helps instead (13.538 → 13.212, better than Ridge in all 5 folds):
   errors larger than epsilon count in proportion, not squared, so a few unusual prices pull the line less. The smallest
   epsilon (1.1) is best on MAE; the largest (1.75) is best on RMSE (19.983), because RMSE punishes exactly the big errors
   that Huber cares less about. A straight line cannot capture how season, room type and party size combine, so its
@@ -300,7 +300,7 @@ stacking of XGBoost models) are made by a teammate and added the same way; the R
 | Model | Version | Test MAE | Test MSE | Test RMSE | Test R² |
 |---|---|---|---|---|---|
 | Linear Regression | baseline | 13.379 | 393.153 | 19.828 | 0.747 |
-| Linear Regression | tuned | 13.080 | 397.093 | 19.927 | 0.744 |
+| Linear Regression | tuned | 13.080 | 397.076 | 19.927 | 0.744 |
 | Random Forest | baseline | 7.814 | 209.012 | 14.457 | 0.865 |
 | **Random Forest** | **tuned (best of the two)** | **7.802** | **208.677** | **14.446** | **0.866** |
 
@@ -312,7 +312,7 @@ model and no setting, and it is not one of the commands (the Linear Regression r
 
 | Model | CV | The 5 CV models on the test set | Final model on the test set | Gap: easier test set | Gap: more training data |
 |---|---|---|---|---|---|
-| Linear Regression | 13.211 | 13.095 | 13.080 | 0.116 | 0.015 |
+| Linear Regression | 13.212 | 13.095 | 13.080 | 0.117 | 0.015 |
 | **Random Forest** (best of the two) | 8.293 | 8.134 | 7.802 | 0.159 | 0.332 |
 
 - **More training data:** a CV model learns from 4/5 of the training rows, the final model from all of them. Random Forest gains the most,
@@ -341,12 +341,12 @@ too low there. At the two ends it is too low on average: by about 10 below 50 (4
 | Model | Version | CV MAE, normal folds | CV MAE, grouped folds | ± (std) | RMSE, grouped | R², grouped |
 |---|---|---|---|---|---|---|
 | Linear Regression | baseline | 13.538 | 13.681 | 0.366 | 20.200 | 0.739 |
-| Linear Regression | tuned | 13.211 | 13.382 | 0.377 | 20.260 | 0.737 |
+| Linear Regression | tuned | 13.212 | 13.381 | 0.374 | 20.259 | 0.737 |
 | Random Forest | baseline | 8.335 | 9.799 | 0.060 | 16.674 | 0.822 |
 | **Random Forest** | **tuned (best of the two)** | **8.293** | **9.754** | **0.076** | **16.601** | **0.824** |
 
 - Random Forest loses the most (tuned 8.293 → 9.754): it uses the prices of similar bookings. Linear Regression
-  hardly changes (13.211 → 13.382).
+  hardly changes (13.212 → 13.381).
 - **The order of the models is the same** (Random Forest, Linear Regression), so the better of the two does not change.
 - **Reading:** the normal scores fit a hotel that already has bookings for that day and room; the grouped scores fit a new combination of
   agent, day and room.
@@ -375,17 +375,17 @@ The figure also shows the teammate's models. Of the two models here:
 
 | Model | Columns | CV MAE | CV RMSE | CV R² | Seconds |
 |---|---|---|---|---|---|
-| Linear Regression | original (159) | 13.211 | 20.111 | 0.742 | 273.9 |
-| Linear Regression | PCA (32) | 16.821 | 24.864 | 0.605 | 4.0 |
-| Random Forest | original (159) | 8.293 | 15.115 | 0.854 | 83.6 |
-| Random Forest | PCA (32) | 12.413 | 19.727 | 0.751 | 251.5 |
+| Linear Regression | original (159) | 13.212 | 20.111 | 0.742 | 1388.4 |
+| Linear Regression | PCA (32) | 16.821 | 24.864 | 0.605 | 25.7 |
+| Random Forest | original (159) | 8.293 | 15.115 | 0.854 | 166.7 |
+| Random Forest | PCA (32) | 12.413 | 19.727 | 0.751 | 319.4 |
 
 ![PCA explained variance](outputs/pca_explained_variance.png)
 
 - **Interpretation:** PCA makes both models clearly worse. Its components keep the directions where the inputs
   vary most, not the ones that matter for price, so the 5% of variance it drops can still hold price information.
   Each component also mixes many columns, so a tree can no longer split on one meaningful input such as the room type.
-  Random Forest also became slower (251.5 s vs 83.6 s). **The selected model therefore uses the original
+  Random Forest also became slower (319.4 s vs 166.7 s). **The selected model therefore uses the original
   columns.** The fitted PCA pipelines are saved as `artifacts/linear_regression_pca.joblib` and `artifacts/random_forest_pca.joblib`.
 
 ## 10. Model selection and deployment
@@ -395,7 +395,8 @@ The figure also shows the teammate's models. Of the two models here:
   On average its predicted price is about 7.8 off the real price per night (the median ADR is 105.3).
 - **Selected for the task: the teammate's Optuna-tuned XGBoost (tuned)**, by the same rule over all trained models
   (`python main.py compare`, `outputs/comparison.csv`): CV MAE 7.588, test MAE 7.087, test RMSE 13.321, test R² 0.886.
-  The stacking extra is not a candidate. `outputs/selected_model_test.png` shows it on the test set.
+  The stacking extra is a candidate too, but scores 8.169. `outputs/selected_model_test.png` shows the selected model on
+  the test set.
 - Both model families are reported, baseline and tuned, not only the best one.
 - **Saved artifacts** (`artifacts/`, made by `train` and `pca`): each file is a whole fitted pipeline (derived
   features, imputers, scaler, encoder, optional PCA, model), so inference uses exactly the preprocessing fitted
@@ -429,7 +430,8 @@ python main.py predict 5
 python -m unittest
 ```
 
-- Training takes about 16 minutes (Linear Regression, mostly the 3 Huber settings) and 8 minutes (Random Forest);
+- On a 16-core computer, training takes about 16 minutes (Linear Regression, mostly the 3 Huber settings) and 8 minutes
+  (Random Forest); the `seconds` columns above come from a slower computer, where it takes up to about 3 times longer;
   `group` and `pca` take about 10 minutes each. The trained models (`artifacts/`) are not in the ZIP;
   these commands make them again.
 
