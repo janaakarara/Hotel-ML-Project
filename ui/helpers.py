@@ -17,7 +17,7 @@ if str(CLASSIFICATION_ROOT) not in sys.path:
 
 from pipeline.data import load_data
 from ui.inference import predict_uploaded_data
-from ui.ui_config import METRICS, MODEL_FILES, MODEL_THRESHOLDS, PARAM_NAMES
+from ui.ui_config import METRICS, MODEL_FILES, PARAM_NAMES
 
 
 def metrics_table(results: pd.DataFrame, split: str) -> pd.DataFrame:
@@ -167,7 +167,14 @@ def raw_training_features() -> pd.DataFrame:
     return raw_features()
 
 
-def show_test(folder: Path, model_name: str) -> None:
+def saved_threshold(folder: Path, prefix: str, config: str) -> float:
+    """Decision threshold recorded by training for this model/config."""
+    payload = json.loads((folder / f"{prefix}_best_params.json").read_text())
+    key = "decision_threshold" if config == "tuned" else "baseline_threshold"
+    return float(payload[key])
+
+
+def show_test(folder: Path, prefix: str, model_name: str) -> None:
     st.subheader("Test a single booking")
     files = MODEL_FILES.get(model_name) or {}
     if not files:
@@ -194,12 +201,15 @@ def show_test(folder: Path, model_name: str) -> None:
         threshold = float(loaded.best_threshold_)
     else:
         pipeline = loaded
-        threshold = MODEL_THRESHOLDS.get((model_name, config), 0.5)
+        try:
+            threshold = saved_threshold(folder, prefix, config)
+        except Exception:  # older artifacts without recorded thresholds
+            threshold = 0.5
 
     features = list(pipeline.feature_names_in_)
     X = raw_training_features()
     # Ask for every raw input (all 30 columns except the target). Preprocessing
-    # drops ReservationStatus/Date + RequiredCarParkingSpaces before predict.
+    # drops config.DROPPED_COLUMNS before predict.
     raw_input_features = [c for c in X.columns if c != "IsCanceled"]
     keys = {f: f"test_{model_name}_{config}_{f}" for f in raw_input_features}
 

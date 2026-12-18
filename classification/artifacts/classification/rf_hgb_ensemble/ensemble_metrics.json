@@ -1,24 +1,24 @@
 {
-  "model": "voting_ensemble_rf_hgb",
+  "model": "stacking_ensemble_rf_hgb",
   "target": "IsCanceled",
   "random_state": 42,
   "hyperparameters": {
     "hist_gradient_boosting": {
       "class_weight": {
         "0": 1.0,
-        "1": 2.5
+        "1": 1.5
       },
       "early_stopping": true,
       "interaction_cst": null,
-      "l2_regularization": 1.0,
+      "l2_regularization": 0.0,
       "learning_rate": 0.1,
       "loss": "log_loss",
       "max_bins": 255,
       "max_depth": null,
       "max_features": 1.0,
-      "max_iter": 200,
+      "max_iter": 500,
       "max_leaf_nodes": 31,
-      "min_samples_leaf": 50,
+      "min_samples_leaf": 40,
       "monotonic_cst": null,
       "n_iter_no_change": 30,
       "random_state": 42,
@@ -28,7 +28,7 @@
       "verbose": 0,
       "warm_start": false
     },
-    "kind": "voting",
+    "kind": "stacking",
     "members": [
       "random_forest",
       "hist_gradient_boosting"
@@ -36,19 +36,16 @@
     "random_forest": {
       "class_weight": {
         "0": 1.0,
-        "1": 2.5
+        "1": 1.5
       },
       "max_depth": null,
       "max_features": "sqrt",
       "min_samples_leaf": 1,
-      "min_samples_split": 5,
-      "n_estimators": 500,
+      "min_samples_split": 2,
+      "n_estimators": 200,
       "random_state": 42
     },
-    "weights": [
-      2,
-      1
-    ]
+    "weights": null
   },
   "ensemble_grid_search": {
     "selection": "best voting (over weights grid) vs stacking, same CV folds/refit; ties keep voting",
@@ -82,14 +79,11 @@
       ]
     ],
     "stacking_candidates": "single fixed candidate (logistic regression meta-model)",
-    "refit_metric": "f1",
-    "best_kind": "voting",
-    "best_weights_rf_hgb": [
-      2,
-      1
-    ],
-    "best_score": 0.7229845227315741,
-    "search_time_s": 580.7809313999896,
+    "refit_metric": "f05",
+    "best_kind": "stacking",
+    "best_weights_rf_hgb": null,
+    "best_score": 0.6438595073539001,
+    "search_time_s": 315.65412359999027,
     "results_files": {
       "voting": "ensemble_voting_grid_search_results.csv",
       "stacking": "ensemble_stacking_grid_search_results.csv"
@@ -100,25 +94,25 @@
   "test_rows": 10647,
   "decision_threshold": {
     "mode": "precision_target",
-    "target_precision": 0.7,
-    "value": 0.5561329670176899,
-    "baseline_value": 0.5946405806962349
+    "target_precision": 0.65,
+    "value": 0.46484515129194326,
+    "baseline_value": 0.509653179790977
   },
   "test_set_performance": {
-    "accuracy": 0.8249272095425941,
-    "precision": 0.6954359274429491,
-    "recall": 0.7428125,
-    "f1_score": 0.7183439105469931,
-    "roc_auc": 0.8961505262186116,
-    "pr_auc": 0.7938095650051771,
+    "accuracy": 0.7851037851037851,
+    "precision": 0.651797603195739,
+    "recall": 0.611875,
+    "f1_score": 0.6312056737588653,
+    "roc_auc": 0.8575932422451994,
+    "pr_auc": 0.7248782374780783,
     "confusion_matrix": [
       [
-        6406,
-        1041
+        6401,
+        1046
       ],
       [
-        823,
-        2377
+        1242,
+        1958
       ]
     ]
   },
@@ -126,28 +120,28 @@
     "folds": 5,
     "metrics": {
       "accuracy": {
-        "mean": 0.8164741963388942,
-        "std": 0.003004702136984191
+        "mean": 0.7845637950787927,
+        "std": 0.0013724635782239043
       },
       "precision": {
-        "mean": 0.6617074583421885,
-        "std": 0.0052120600396761965
+        "mean": 0.6664565977842092,
+        "std": 0.004501916854612603
       },
       "recall": {
-        "mean": 0.7967968750000001,
-        "std": 0.003299798762803571
+        "mean": 0.567109375,
+        "std": 0.00755190373349662
       },
       "f1": {
-        "mean": 0.7229845227315741,
-        "std": 0.0036744456277367746
+        "mean": 0.6127323771881967,
+        "std": 0.0036277407644572848
       },
       "roc_auc": {
-        "mean": 0.8962385777574795,
-        "std": 0.002691345055207833
+        "mean": 0.8554986399008548,
+        "std": 0.0016957466005709345
       },
       "pr_auc": {
-        "mean": 0.7924447084645196,
-        "std": 0.0073312864116292925
+        "mean": 0.7176603507171407,
+        "std": 0.0022144433570071656
       }
     }
   }

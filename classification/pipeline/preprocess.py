@@ -50,9 +50,8 @@ class BinarizeBookingChangesTransformer(BaseEstimator, TransformerMixin):
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
         if BOOKING_CHANGES_COLUMN not in X.columns:
-            raise ValueError(
-                f"Missing required column: {BOOKING_CHANGES_COLUMN}"
-            )
+            # Already dropped upstream (it is in DROPPED_COLUMNS): nothing to binarize.
+            return X.copy()
         result = X.copy()
         result[BOOKING_CHANGES_COLUMN] = (
             result[BOOKING_CHANGES_COLUMN].fillna(0).ne(0).astype("int8")
@@ -113,10 +112,11 @@ def preprocess(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
         },
         "booking_changes_binarized_value_counts": {
             int(k): int(v)
-            for k, v in result[BOOKING_CHANGES_COLUMN]
-            .value_counts()
-            .sort_index()
-            .items()
+            for k, v in (
+                result[BOOKING_CHANGES_COLUMN].value_counts().sort_index().items()
+                if BOOKING_CHANGES_COLUMN in result.columns
+                else []
+            )
         },
         "columns_after_drops": columns_after_drop,
         "verification": {
@@ -129,7 +129,8 @@ def preprocess(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
                 .any()
             ),
             "booking_changes_binary": bool(
-                set(result[BOOKING_CHANGES_COLUMN].dropna().unique()).issubset(
+                BOOKING_CHANGES_COLUMN not in result.columns
+                or set(result[BOOKING_CHANGES_COLUMN].dropna().unique()).issubset(
                     {0, 1}
                 )
             ),

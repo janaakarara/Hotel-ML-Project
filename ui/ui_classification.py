@@ -78,4 +78,4 @@ def show_classification(model_name: str) -> None:
             show_grid_search(folder, prefix)
 
     with test_tab:
-        show_test(folder, model_name)
+        show_test(folder, prefix, model_name)

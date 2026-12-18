@@ -8,6 +8,10 @@ DROPPED_COLUMNS = [
     "ReservationStatus",
     "ReservationStatusDate",
     "RequiredCarParkingSpaces",
+    "AssignedRoomType",
+    "BookingChanges",
+    "DaysInWaitingList",
+    "TotalOfSpecialRequests",
 ]
 TARGET_CLASSIFICATION = "IsCanceled"
 RANDOM_STATE = 42
@@ -15,5 +19,4 @@ RANDOM_STATE = 42
 # Shared evaluation protocol
 TEST_SIZE = 0.2
 N_SPLITS = 5
-KNN_LOGREG_THRESHOLD = 0.65
-RF_HGB_THRESHOLD = 0.75  
+RF_HGB_THRESHOLD = 0.7  

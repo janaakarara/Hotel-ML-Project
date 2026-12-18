@@ -67,14 +67,6 @@ MODEL_FILES = {
     },
 }
 
-# Decision thresholds for plain-pipeline models (tuned wrappers carry their own)
-MODEL_THRESHOLDS = {
-    ("Random Forest", "tuned"): 0.5757,
-    ("Hist Gradient Boosting", "tuned"): 0.6379,
-    ("RF-HGB Ensemble", "baseline"): 0.5946,
-    ("RF-HGB Ensemble", "tuned"): 0.5561,
-}
-
 METRICS = {
     "accuracy": "Accuracy",
     "precision": "Precision",

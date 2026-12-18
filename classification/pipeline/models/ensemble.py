@@ -30,7 +30,7 @@ from pipeline.evaluation import cv_metrics, test_metrics
 from pipeline.models.HistBoost import FILE_PREFIX as HGB_FILE_PREFIX
 from pipeline.models.HistBoost import OUTPUT_DIR as HGB_OUTPUT_DIR
 from pipeline.models.RandomForrestClassifier import OUTPUT_DIR as RF_OUTPUT_DIR
-from pipeline.thresholds import choose_threshold
+from pipeline.thresholds import choose_threshold, fbeta_scorer
 
 OUTPUT_DIR = ROOT / ARTIFACTS_DIR / "classification" / "rf_hgb_ensemble"
 MODEL_NAME = "Ensemble"
@@ -49,7 +49,12 @@ ENSEMBLE_WEIGHTS = [1, 1]  # fallback / base voting estimator; the search picks 
 # HGB-heavy. Stacking has no voting weights, so it is searched as a single
 # fixed candidate (logistic-regression meta-model, see build_ensemble).
 ENSEMBLE_WEIGHTS_GRID = [[1, 1], [2, 1], [1, 2]]
-ENSEMBLE_GRID_REFIT_METRIC = "f1"  # must be a key in SCORING (same as RF/HGB)
+# Hyperparameters are selected by F0.5 (F-beta with beta=0.5, precision
+# weighted twice recall) at the default 0.5 cut-off -- the same interim
+# refit objective as RF/HGB. Local scoring dict only: do NOT add f05 to
+# the shared SCORING in pipeline/data.py.
+ENSEMBLE_GRID_REFIT_METRIC = "f05"
+ENSEMBLE_SCORING = {**SCORING, "f05": fbeta_scorer(beta=0.5)}
 
 # Members are the TUNED RF/HGB pipelines saved as joblibs by their own
 # scripts (after their grid searches). Their artifact directories are taken
@@ -195,7 +200,7 @@ def search_ensemble(
     Voting is searched over its weights ([1,1], [2,1], [1,2]) and stacking
     as a single fixed candidate (logistic-regression meta-model, no weights
     to tune), each with its own grid search on the same CV folds/scoring/
-    refit (F1, the SCORING refit metric) -- so the comparison is each method
+    refit (F0.5, ENSEMBLE_GRID_REFIT_METRIC) -- so the comparison is each method
     at its best, not voting handicapped at equal weights while stacking's
     meta-model has already learned its combination. Ties keep the earlier
     kind in ENSEMBLE_KINDS (voting, the cheaper/simpler one); NaN scores
@@ -222,7 +227,7 @@ def search_ensemble(
             build_ensemble(rf_member, hgb_member, ensemble_kind=kind),
             param_grids[kind],
             X_train, y_train,
-            cv=cv, scoring=SCORING, refit=ENSEMBLE_GRID_REFIT_METRIC,
+            cv=cv, scoring=ENSEMBLE_SCORING, refit=ENSEMBLE_GRID_REFIT_METRIC,
             n_jobs=1, verbose=1,  # the RF member already uses n_jobs=-1
             path=result_paths[kind],
             rank_metric=ENSEMBLE_GRID_REFIT_METRIC, print_best=True,
@@ -345,7 +350,7 @@ def main() -> None:
     ensemble_search_time = 0.0
 
     # Order: train baseline (voting [1,1]) first; then, for tuned, grid-search
-    # voting weights first and compare the best voting vs stacking (refit F1).
+    # voting weights first and compare the best voting vs stacking (refit F0.5).
     for config in ("baseline", "tuned"):
         if config == "baseline":
             print(f"\n[1/2] {MODEL_NAME} baseline ...")

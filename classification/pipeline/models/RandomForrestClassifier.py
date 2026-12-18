@@ -19,7 +19,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import cross_val_predict
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -30,14 +30,33 @@ if str(ROOT) not in sys.path:
 from config import ARTIFACTS_DIR, RANDOM_STATE, TARGET_CLASSIFICATION, TEST_SIZE, RF_HGB_THRESHOLD
 from pipeline.artifacts import dump_model, run_grid_search, save_best_params, save_feature_importance, save_plots, save_results, short_params
 from pipeline.data import SCORING, get_cv, load_data, split_data
-from pipeline.evaluation import cv_metrics, test_metrics
-from pipeline.thresholds import choose_threshold
+from pipeline.evaluation import cv_metrics, nested_cv_metrics, test_metrics
+from pipeline.thresholds import choose_threshold, fbeta_scorer
 
 MODEL_NAME = "RandomForest"
 OUTPUT_DIR = ROOT / ARTIFACTS_DIR / "classification" / "random_forest"
-N_ESTIMATORS = 500
+# Speed tradeoff (was 500): 200 trees is past the usual accuracy plateau
+# for this dataset size, and cuts every fit's cost by ~2.5x.
+N_ESTIMATORS = 200
+# Speed tradeoff: sample 16 of the 72 grid combinations instead of the
+# exhaustive search (seeded, reproducible). Raise for a wider search.
+RANDOMIZED_N_ITER = 16
 
-GRID_REFIT_METRIC = "f1"  # must be a key in SCORING
+# For now hyperparameters are selected by F0.5 (F-beta with beta=0.5,
+# precision weighted twice recall) at the default 0.5 cut-off. Deployed
+# thresholds are chosen from OOF predictions in main (baseline:
+# precision_target, tuned: equal).
+GRID_REFIT_METRIC = "f05"
+# Local scoring dict only: do NOT add f05 to the shared SCORING in
+# pipeline/data.py, because the other model scripts import it.
+RF_SCORING = {**SCORING, "f05": fbeta_scorer(beta=0.5)}
+
+# Optional nested-CV estimate of the tuned procedure (outer folds x full grid
+# search -- expensive, hence off by default). When enabled it uses a smaller
+# 3-fold inner CV (see main) to keep runtime manageable; the default 5-fold
+# outer CV is kept.
+RUN_NESTED_CV = False
+NESTED_INNER_SPLITS = 3
 PARAM_GRID = {
     "classifier__min_samples_leaf": [1, 2, 4],
     "classifier__max_depth": [None, 20],
@@ -81,10 +100,11 @@ def build_pipeline(
         "random_state": RANDOM_STATE,
     }
     if config == "baseline":
+        # n_jobs=-1 (was 1) and no per-tree verbose output: identical trees
+        # given the same random_state, just far fewer wasted seconds.
         classifier_params.update(
-            n_jobs=1,
+            n_jobs=-1,
             class_weight="balanced",
-            verbose=2,
         )
     elif config == "tuned":
         # Searched parameters come from the grid search (see main);
@@ -140,16 +160,35 @@ def main() -> None:
     baseline_threshold = 0.5
     threshold_mode = "equal"
 
-    print("\nRandom Forest grid search ...")
+    grid_size = 1
+    for values in PARAM_GRID.values():
+        grid_size *= len(values)
+    print("\nRandom Forest randomized search ...")
+    print(f"  Grid size: {grid_size} combinations "
+          f"(sampling {RANDOMIZED_N_ITER} with seed {RANDOM_STATE})")
+    print(f"  Refit metric: {GRID_REFIT_METRIC} "
+          f"(F0.5: F-beta beta=0.5 at threshold 0.5, for now)")
+    # Parallelize across candidates/folds instead of inside each forest:
+    # the search template uses single-threaded trees (n_jobs=1) while the
+    # search itself runs with n_jobs=-1. Same trees given the same seed.
+    search_template = build_pipeline(X_train, "tuned")
+    search_template.set_params(classifier__n_jobs=1)
+    # verbose=2: print one line per candidate/fold fit so progress (and any
+    # failing fit) is visible instead of minutes of silence.
+    print("  Running search (verbose=2: one line per fold fit) ...", flush=True)
     search_started = time.perf_counter()
     search = run_grid_search(
-        build_pipeline(X_train, "tuned"), PARAM_GRID, X_train, y_train,
-        cv=cv, scoring=SCORING, refit=GRID_REFIT_METRIC,
-        n_jobs=1, verbose=1,  # the forest already uses n_jobs=-1
+        search_template, PARAM_GRID, X_train, y_train,
+        cv=cv, scoring=RF_SCORING, refit=GRID_REFIT_METRIC,
+        n_jobs=-1, verbose=2,
         path=OUTPUT_DIR / "random_forest_grid_search_results.csv",
         rank_metric=GRID_REFIT_METRIC, print_best=True,
         extra_columns=("mean_fit_time", "mean_score_time"),
+        randomized_n_iter=RANDOMIZED_N_ITER, random_state=RANDOM_STATE,
     )
+    print(f"  Chosen refit metric: {GRID_REFIT_METRIC} | "
+          f"best score = {search.best_score_:.4f} | "
+          f"best params = {search.best_params_}")
     tuned_search_time = time.perf_counter() - search_started
 
     for config in ("baseline", "tuned"):
@@ -157,24 +196,37 @@ def main() -> None:
         model = build_pipeline(X_train, config)
         if config == "tuned":
             model.set_params(**search.best_params_)
+        # NOTE: for the tuned model these cv_* scores are optimistic
+        # (selection-biased): the same folds were used to pick the
+        # hyperparameters and the threshold. The unbiased numbers are
+        # nested_* (only when RUN_NESTED_CV is enabled) and test_*.
+        print(f"  Computing {cv.n_splits}-fold CV metrics for {config} ...", flush=True)
         cv_summary = cv_metrics(model, X_train, y_train, cv)
+        print(f"  CV metrics done for {config} "
+              f"(accuracy = {cv_summary['cv_accuracy_mean']:.4f}).", flush=True)
 
         threshold_started = time.perf_counter()
+        # Sequential folds: both forests already use n_jobs=-1 internally,
+        # so parallel folds on top would only oversubscribe the cores.
+        print(f"  Computing OOF predictions for {config} "
+              f"({cv.n_splits} folds, verbose=1) ...", flush=True)
         oof_probability = cross_val_predict(
             model,
             X_train,
             y_train,
             cv=cv,
             method="predict_proba",
-            n_jobs=-1,
+            n_jobs=1,
+            verbose=1,
         )[:, 1]
+        print(f"  OOF predictions done for {config}.", flush=True)
         if config == "baseline":
             baseline_threshold, _, _ = choose_threshold(
                 y_train, oof_probability,
-                mode="equal", target_precision=RF_HGB_THRESHOLD,
+                mode="precision_target", target_precision=RF_HGB_THRESHOLD,
             )
         else:
-            threshold_mode = "precision_target"
+            threshold_mode = "equal"
             tuned_threshold, oof_precision, oof_recall = choose_threshold(
                 y_train, oof_probability,
                 mode=threshold_mode, target_precision=RF_HGB_THRESHOLD,
@@ -185,6 +237,7 @@ def main() -> None:
                 f"precision = {oof_precision:.4f} | recall = {oof_recall:.4f}"
             )
 
+        print(f"  Fitting final {config} model on full train set ...", flush=True)
         fit_started = time.perf_counter()
         model.fit(X_train, y_train)
         fit_time = time.perf_counter() - fit_started
@@ -196,6 +249,30 @@ def main() -> None:
         metrics, prediction, probability = test_metrics(
             model, X_test, y_test, threshold
         )
+
+        # Optional (off by default: outer folds x full grid search). Inner CV
+        # is reduced to NESTED_INNER_SPLITS (3) folds here to keep runtime
+        # manageable; outer CV stays the usual 5 folds of `cv`. Training
+        # data only -- the test set is never used for tuning/thresholding.
+        nested_summary = {}
+        if config == "tuned" and RUN_NESTED_CV:
+            print("\n  Running nested CV for the tuned config (expensive) ...")
+            nested_started = time.perf_counter()
+            inner_cv = StratifiedKFold(
+                n_splits=NESTED_INNER_SPLITS, shuffle=True,
+                random_state=RANDOM_STATE,
+            )
+            nested_summary = nested_cv_metrics(
+                lambda X_sub: build_pipeline(X_sub, "tuned"),
+                PARAM_GRID, X_train, y_train, cv, inner_cv,
+                scoring=RF_SCORING, refit=GRID_REFIT_METRIC,
+                target_precision=RF_HGB_THRESHOLD,
+                threshold_mode=threshold_mode,
+            )
+            tuned_search_time += time.perf_counter() - nested_started
+            print(f"  Nested CV F1 = {nested_summary['nested_f1_mean']:.4f} "
+                  f"+/- {nested_summary['nested_f1_std']:.4f}")
+
         params = json.dumps(short_params(model, names=SEARCHED_PARAMS), sort_keys=True, default=str)
         result_rows.append({
             "task": "classification",
@@ -205,11 +282,12 @@ def main() -> None:
             "selection_metric": (
                 ""
                 if config == "baseline"
-                else f"grid search ({GRID_REFIT_METRIC}); {threshold_mode} threshold on OOF predictions"
+                else f"grid search refit={GRID_REFIT_METRIC} (F0.5 at threshold 0.5, for now); {threshold_mode} threshold on OOF predictions"
             ),
             "fit_time_s": fit_time,
             "search_time_s": tuned_search_time if config == "tuned" else 0.0,
             **cv_summary,
+            **nested_summary,
             **oob,
             **metrics,
         })
@@ -225,6 +303,8 @@ def main() -> None:
             f"test Accuracy = {metrics['test_accuracy']:.4f}"
         )
 
+    print("\nSaving results, best params, plots, feature importance "
+          "and models ...", flush=True)
     save_results(
         result_rows,
         OUTPUT_DIR / "random_forest_classification_results.csv",
@@ -242,6 +322,7 @@ def main() -> None:
         ),
         "cv_folds": cv.n_splits,
         "test_size": TEST_SIZE,
+        "cv_metrics_note": "tuned cv_* are selection-biased; use test_* or nested_*",
     })
     save_plots(OUTPUT_DIR, y_test, test_results,
                prefix="random_forest", display_name="Random Forest",

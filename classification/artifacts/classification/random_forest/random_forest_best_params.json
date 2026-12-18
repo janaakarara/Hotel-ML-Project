@@ -2,17 +2,18 @@
   "best_params": {
     "class_weight": {
       "0": 1.0,
-      "1": 2.5
+      "1": 1.5
     },
     "max_depth": null,
     "max_features": "sqrt",
     "min_samples_leaf": 1,
-    "min_samples_split": 5
+    "min_samples_split": 2
   },
-  "decision_threshold": 0.5407325396825395,
-  "baseline_threshold": 0.522,
-  "threshold_mode": "precision_target",
-  "target_precision": 0.7,
+  "decision_threshold": 0.4850000000000001,
+  "baseline_threshold": 0.5903888888888889,
+  "threshold_mode": "equal",
+  "target_precision": null,
   "cv_folds": 5,
-  "test_size": 0.2
+  "test_size": 0.2,
+  "cv_metrics_note": "tuned cv_* are selection-biased; use test_* or nested_*"
 }

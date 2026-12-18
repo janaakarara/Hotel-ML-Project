@@ -6,7 +6,7 @@
     "log_transform": true,
     "feature_weights": null,
     "lda": true,
-    "threshold": 0.30483643575148145
+    "threshold": 0.40865609200313835
   },
   "search_space": {
     "classifier__n_neighbors": [

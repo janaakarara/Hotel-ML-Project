@@ -33,15 +33,17 @@ from pipeline.artifacts import (
 from pipeline.data import N_SPLITS, SCORING, get_cv, load_data, split_data
 from pipeline.evaluation import cv_metrics, test_metrics
 from pipeline.torch import TorchKNNClassifier
+from pipeline.thresholds import equal_mode_scorer
 from pipeline.transformers import LogTransformer
 
 MODEL_NAME = "KNN"
-LOG_COLUMNS = ["LeadTime", "ADR"]  # log transform is a tuned option
+LOG_COLUMNS = ["LeadTime", "ADR", "PreviousCancellations", "PreviousBookingsNotCanceled"]  # skewed; log is a tuned option
 HIGH_CARD_COLUMNS = ["Country", "Agent", "Company"]  # target encoded
 OUT = ROOT / ARTIFACTS_DIR / "classification" / "knn"
+SAVE_FEATURE_IMPORTANCE = False  # compute permutation importance on save
 
 FULL_GRID = {
-    "classifier__n_neighbors": [21, 31, 41, 61],
+    "classifier__n_neighbors": [21, 31, 41, 61, 81, 101, 151],
     "classifier__weights": ["distance"],
     "classifier__p": [1],
     "preprocessor__log_numeric__log__apply": [True],
@@ -49,8 +51,11 @@ FULL_GRID = {
         {"target": 1.0, "categorical": 0.5},
         {"target": 2.0, "categorical": 0.5},
         {"target": 3.0, "categorical": 0.5},
+        {"target": 4.0, "categorical": 0.5},
+        {"target": 5.0, "categorical": 0.5},
+        {"target": 3.0, "categorical": 0.25},
     ],
-}
+}  # 7 k values x 6 weight options = 42 candidates
 
 LDA_GRID = {
     "classifier__n_neighbors": [21, 41, 61, 101, 151],
@@ -124,10 +129,10 @@ def tune(X_train, y_train, cv, param_grid: dict, use_lda: bool = False):
     )
     search_time = time.perf_counter() - start
 
-    print("  Tuning decision threshold (best F1) ...")
+    print("  Tuning decision threshold (equal mode: precision = recall) ...")
     start = time.perf_counter()
     model = TunedThresholdClassifierCV(
-        grid.best_estimator_, scoring="f1", cv=cv, n_jobs=4,
+        grid.best_estimator_, scoring=equal_mode_scorer(), cv=cv, n_jobs=4,
     )
     model.fit(X_train, y_train)
     search_time += time.perf_counter() - start
@@ -185,7 +190,7 @@ def main() -> None:
         rows.append({
             "task": "classification", "model": MODEL_NAME, "config": label,
             "params": json.dumps(params),
-            "selection_metric": "pr_auc (grid search), F1 (threshold)",
+            "selection_metric": "pr_auc (grid search), equal threshold (precision = recall)",
             "fit_time_s": float(grid.refit_time_), "search_time_s": search_time,
             **cv_summary, **test,
         })
@@ -209,17 +214,18 @@ def main() -> None:
                threshold=searches["tuned"][1]["threshold"],
                operating_points="tuned", threshold_label="precision-floor",
                strict_half=True)
-    for fi_config in ("baseline", "tuned", "tuned_lda"):
-        save_feature_importance(
-            OUT, fitted[fi_config],
-            filename_prefix=f"knn_{fi_config}",
-            title=f"KNN {fi_config} permutation importance (top 20)",
-            xlabel="Mean drop in PR-AUC", kind="permutation",
-            X_test=X_test, y_test=y_test, n_jobs=4,  
-        )
     dump_model(fitted["tuned"], OUT / "knn_classifier_tuned.joblib", compress=3)
     dump_model(fitted["tuned_lda"], OUT / "knn_classifier_tuned_lda.joblib", compress=3)
     dump_model(fitted["baseline"], OUT / "knn_classifier_baseline.joblib", compress=3)
+    if SAVE_FEATURE_IMPORTANCE:
+        for fi_config in ("baseline", "tuned", "tuned_lda"):
+            save_feature_importance(
+                OUT, fitted[fi_config],
+                filename_prefix=f"knn_{fi_config}",
+                title=f"KNN {fi_config} permutation importance (top 20)",
+                xlabel="Mean drop in PR-AUC", kind="permutation",
+                X_test=X_test, y_test=y_test, n_jobs=4,
+            )
 
     print("\n=== KNN results ===")
     print(pd.DataFrame(rows)[["config", "cv_accuracy_mean", "cv_f1_mean", "test_accuracy",

@@ -1,13 +1,13 @@
 {
   "best_params": {
-    "C": 1,
+    "C": 0.01,
     "class_weight": null,
     "log_transform": true,
     "spline_knots": 5,
     "target_smooth": 10.0,
-    "numeric_scaler": "QuantileTransformer",
+    "numeric_scaler": "StandardScaler",
     "interactions": "standard",
-    "threshold": 0.31313139911644094
+    "threshold": 0.39397363334287777
   },
   "search_space": {
     "C": [
@@ -29,8 +29,7 @@
     ],
     "interactions": [
       "off",
-      "standard",
-      "expanded"
+      "standard"
     ],
     "spline": [
       5,

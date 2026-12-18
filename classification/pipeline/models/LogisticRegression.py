@@ -39,17 +39,17 @@ from pipeline.artifacts import (
 )
 from pipeline.data import SCORING, get_cv, load_data, split_data
 from pipeline.evaluation import cv_metrics, test_metrics
+from pipeline.thresholds import equal_mode_scorer
 from pipeline.transformers import LogTransformer
 
 MODEL_NAME = "LogisticRegression"
-LOG_COLUMNS = ["LeadTime", "ADR", "PreviousCancellations", "PreviousBookingsNotCanceled", "DaysInWaitingList"]
+LOG_COLUMNS = ["LeadTime", "ADR", "PreviousCancellations", "PreviousBookingsNotCanceled"]
 HIGH_CARD_COLUMNS = ["Country", "Agent", "Company"]  # target encoded
 MAX_ITER = 1000
-INTERACTION_NUMERIC = ["LeadTime", "ADR", "TotalOfSpecialRequests"]
+INTERACTION_NUMERIC = ["LeadTime", "ADR"]
 INTERACTION_CATEGORICAL = ["MarketSegment", "DepositType", "CustomerType"]
-EXPANDED_INTERACTION_NUMERIC = INTERACTION_NUMERIC + ["PreviousCancellations", "DaysInWaitingList"]
-EXPANDED_INTERACTION_CATEGORICAL = INTERACTION_CATEGORICAL + ["AssignedRoomType", "Meal"]
 SAVE_OUTPUTS = True  # save or not
+SAVE_FEATURE_IMPORTANCE = False  # compute permutation importance on save
 
 
 def _impute_scale(imputer, scaler=None) -> Pipeline:
@@ -83,14 +83,9 @@ def build_interactions(
 
 
 _INTERACTION_COLUMNS = list(dict.fromkeys(
-    [*EXPANDED_INTERACTION_NUMERIC, *EXPANDED_INTERACTION_CATEGORICAL]
+    [*INTERACTION_NUMERIC, *INTERACTION_CATEGORICAL]
 ))
 STANDARD_INTERACTIONS = build_interactions(pd.DataFrame(columns=_INTERACTION_COLUMNS))
-EXPANDED_INTERACTIONS = build_interactions(
-    pd.DataFrame(columns=_INTERACTION_COLUMNS),
-    numeric_columns=EXPANDED_INTERACTION_NUMERIC,
-    categorical_columns=EXPANDED_INTERACTION_CATEGORICAL,
-)
 QUANTILE_SCALER = QuantileTransformer(
     output_distribution="normal", n_quantiles=1000,
     subsample=10000, random_state=RANDOM_STATE,
@@ -100,14 +95,14 @@ PARAM_GRID = {
     "classifier__C": [0.01, 0.1, 1, 10],
     "classifier__class_weight": [None, "balanced", {0: 1.0, 1: 2.0}],
     "preprocessor__log_numeric__log__apply": [True],
-    "preprocessor__interactions": ["drop", STANDARD_INTERACTIONS, EXPANDED_INTERACTIONS],
+    "preprocessor__interactions": ["drop", STANDARD_INTERACTIONS],
     "preprocessor__log_numeric__spline": [
         SplineTransformer(n_knots=5, degree=3, knots="quantile"),
         SplineTransformer(n_knots=10, degree=3, knots="quantile"),
     ],
     "preprocessor__target__encode__smooth": ["auto", 10.0],
     "preprocessor__numeric__scale": [StandardScaler(), RobustScaler(), QUANTILE_SCALER],
-}  # 4 x 3 x 3 x 2 x 2 x 3 = 432 candidates
+}  # 4 x 3 x 2 x 2 x 2 x 3 = 288 candidates
 
 # Classifier parameters actually tuned by the grid search above
 SEARCHED_PARAMS = tuple(
@@ -123,9 +118,7 @@ def _summarize_value(key, value):
             return f"QuantileTransformer({value.output_distribution})"
         return type(value).__name__
     if key.endswith("__interactions"):
-        if str(value) == "drop":
-            return "off"
-        return "expanded" if "PreviousCancellations" in str(value) else "standard"
+        return "off" if str(value) == "drop" else "standard"
     return value
 
 
@@ -230,9 +223,9 @@ def main() -> None:
           f"numeric_scaler={best['numeric_scaler']} "
           f"| CV PR-AUC = {grid.best_score_:.4f}")
 
-    print("  Tuning decision threshold (best F1) ...")
+    print("  Tuning decision threshold (equal mode: precision = recall) ...")
     tuned = TunedThresholdClassifierCV(
-        grid.best_estimator_, scoring="f1", cv=cv,
+        grid.best_estimator_, scoring=equal_mode_scorer(), cv=cv,
     )
     start = time.perf_counter()
     tuned.fit(X_train, y_train)  # threshold is chosen on training data only
@@ -283,16 +276,17 @@ def main() -> None:
             "baseline": {"pred": base_pred, "proba": base_proba, "threshold": 0.5},
             "tuned": {"pred": tuned_pred, "proba": tuned_proba, "threshold": threshold},
         }, prefix="logreg", display_name="LogReg", operating_points="per_result")
-        for fi_config, fitted_model in (("baseline", baseline), ("tuned", tuned)):
-            save_feature_importance(
-                out, fitted_model,
-                filename_prefix=f"logreg_{fi_config}",
-                title=f"LogReg {fi_config} permutation importance (top 20)",
-                xlabel="Mean drop in PR-AUC", kind="permutation",
-                X_test=X_test, y_test=y_test,
-            )
         dump_model(baseline, out / "logreg_classifier_baseline.joblib", compress=3)
         dump_model(tuned, out / "logreg_classifier_tuned.joblib", compress=3)
+        if SAVE_FEATURE_IMPORTANCE:
+            for fi_config, fitted_model in (("baseline", baseline), ("tuned", tuned)):
+                save_feature_importance(
+                    out, fitted_model,
+                    filename_prefix=f"logreg_{fi_config}",
+                    title=f"LogReg {fi_config} permutation importance (top 20)",
+                    xlabel="Mean drop in PR-AUC", kind="permutation",
+                    X_test=X_test, y_test=y_test,
+                )
     else:
         print("\nSkipping file saving (SAVE_OUTPUTS=False).")
 
