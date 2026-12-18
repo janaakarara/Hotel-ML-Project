@@ -293,7 +293,8 @@ stacking of XGBoost models) are made by a teammate and added the same way; the R
   the two model families.
 - **Overfitting:** Linear Regression has almost the same error on its training rows as in CV. Random Forest memorizes
   (3.16 on its training rows against 8.29 in CV). It is still clearly better on bookings it has not seen, which is
-  what the CV and test scores measure.
+  what the CV and test scores measure. The selected model (the teammate's Optuna XGBoost, Section 10) memorizes in
+  the same way: 2.11 on its training rows against 7.59 in CV. It is still the best model on bookings it has not seen.
 
 ### 8.2 Test set (10,454 bookings, once per model)
 
