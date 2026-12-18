@@ -396,8 +396,14 @@ The figure also shows the teammate's models. Of the two models here:
   On average its predicted price is about 7.8 off the real price per night (the median ADR is 105.3).
 - **Selected for the task: the teammate's Optuna-tuned XGBoost (tuned)**, by the same rule over all trained models
   (`python main.py compare`, `outputs/comparison.csv`): CV MAE 7.588, test MAE 7.087, test RMSE 13.321, test R² 0.886.
-  The stacking extra is a candidate too, but scores 8.169. `outputs/selected_model_test.png` shows the selected model on
-  the test set.
+  The stacking extra is a candidate too, but scores 8.169.
+
+![Selected model on the test set](outputs/selected_model_test.png)
+
+The selected model (Optuna XGBoost, tuned) on the test set (`outputs/selected_model_test.png`, made by `compare`). Left: real
+against predicted price; the points stay close to the red line. Middle: the errors, piled up around 0. Right: the error of each
+booking against its predicted price, centered on 0 over the whole range.
+
 - Both model families are reported, baseline and tuned, not only the best one.
 - **Saved artifacts** (`artifacts/`, made by `train` and `pca`): each file is a whole fitted pipeline (derived
   features, imputers, scaler, encoder, optional PCA, model), so inference uses exactly the preprocessing fitted

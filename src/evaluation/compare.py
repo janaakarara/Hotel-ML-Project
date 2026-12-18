@@ -16,7 +16,7 @@ def compare(names):
     best = results[results.selected].iloc[0]
 
     results.pivot(index="model", columns="version", values="cv_MAE").plot.bar(
-        rot=0, figsize=(9, 5), title="Cross-validated MAE, baseline vs tuned (lower is better)")
+        rot=30, figsize=(9, 5), title="Cross-validated MAE, baseline vs tuned (lower is better)")
     save("baseline_vs_tuned.png")
     _, test_rows = split()
     predicted = joblib.load(ART / f"{best.model}_tuned.joblib").predict(test_rows[INPUTS])
