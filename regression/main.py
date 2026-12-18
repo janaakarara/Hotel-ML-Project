@@ -1,7 +1,7 @@
 """The app. Run every command from this folder:
 
     python main.py analyze                     data analysis: tables and figures in outputs/
-    python main.py train linear_regression     train one model, baseline and tuned (also random_forest, xgboost, xgboost_tuned, xgboost_two_stage, xgboost_stacking, neural_network, neural_network_embeddings)
+    python main.py train linear_regression     train one model, baseline and tuned (also random_forest, xgboost, xgboost_tuned, xgboost_two_stage, xgboost_stacking)
     python main.py compare                     compare the trained models and pick the best one
     python main.py group                       the models on folds that keep similar bookings together (after training)
     python main.py pca                         all models with and without PCA (after training)
@@ -16,8 +16,8 @@ from src.evaluation.compare import compare
 from src.evaluation.group_check import group
 from src.evaluation.pca import pca
 from src.inference.predict import predict
-from src.regression import (linear_regression, neural_network, neural_network_embeddings,
-                            random_forest, xgboost, xgboost_stacking, xgboost_tuned, xgboost_two_stage)
+from src.regression import (linear_regression, random_forest, xgboost, xgboost_stacking,
+                            xgboost_tuned, xgboost_two_stage)
 from src.tuning.train import train
 
 MODELS = {
@@ -27,8 +27,6 @@ MODELS = {
     "xgboost_tuned": xgboost_tuned,
     "xgboost_two_stage": xgboost_two_stage,
     "xgboost_stacking": xgboost_stacking,
-    "neural_network": neural_network,
-    "neural_network_embeddings": neural_network_embeddings,
 }
 
 
@@ -43,7 +41,7 @@ if __name__ == "__main__":
         analyze()
     elif command == "train" and len(args) == 1 and args[0] in MODELS:
         model_file = MODELS[args[0]]  # only this model is trained
-        if hasattr(model_file, "run"):  # models with a custom search (Optuna / randomized / embeddings)
+        if hasattr(model_file, "run"):  # models with a custom search (Optuna)
             model_file.run()
         else:
             train(args[0], model_file.MODEL, model_file.GRID)
