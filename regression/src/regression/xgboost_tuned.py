@@ -102,12 +102,19 @@ class EarlyStoppingXGBRegressor(RegressorMixin, BaseEstimator):
 
 
 def _cv_scores(params, X, y, trial=None):
-    """5-fold CV MAE/RMSE/R2 for one parameter set, with early stopping inside each fold."""
+    """5-fold CV training/validation MAE, RMSE and R2 for one parameter set.
+
+    `train_MAE` is scored on the full training fold after the early-stopping fit. Because
+    EarlyStoppingXGBRegressor holds out 10% of that fold to choose the best iteration,
+    this includes the inner validation slice; it is a diagnostic, never the selection metric.
+    """
     folds = KFold(n_splits=CV_FOLDS, shuffle=True, random_state=SEED)
     maes, rmses, r2s = [], [], []
+    train_maes = []
     for fold, (train_idx, valid_idx) in enumerate(folds.split(X)):
         pipe = pipeline(EarlyStoppingXGBRegressor(**params))
         pipe.fit(X.iloc[train_idx], y.iloc[train_idx])
+        train_maes.append(mean_absolute_error(y.iloc[train_idx], pipe.predict(X.iloc[train_idx])))
         predicted = pipe.predict(X.iloc[valid_idx])
         maes.append(mean_absolute_error(y.iloc[valid_idx], predicted))
         rmses.append(root_mean_squared_error(y.iloc[valid_idx], predicted))
@@ -117,7 +124,8 @@ def _cv_scores(params, X, y, trial=None):
             if trial.should_prune():
                 raise optuna.TrialPruned()
     return {"cv_MAE": float(np.mean(maes)), "cv_MAE_std": float(np.std(maes)),
-            "cv_RMSE": float(np.mean(rmses)), "cv_R2": float(np.mean(r2s))}
+            "train_MAE": float(np.mean(train_maes)), "cv_RMSE": float(np.mean(rmses)),
+            "cv_R2": float(np.mean(r2s))}
 
 
 def _suggest(trial):
