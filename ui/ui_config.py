@@ -30,8 +30,6 @@ REGRESSION_MODELS = {
     "XGBoost (Optuna)": "xgboost_tuned",
     "XGBoost Two-Stage": "xgboost_two_stage",
     "XGBoost Stacking": "xgboost_stacking",
-    "Neural Network": "neural_network",
-    "Neural Network (Embeddings)": "neural_network_embeddings",
 }
 
 # Sidebar name -> folder under clustering/clustering/
