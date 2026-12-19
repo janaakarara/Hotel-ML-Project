@@ -1,0 +1,12 @@
+group,kind,n_columns,variance,share_pct,vs_fair_share
+LeadTime_yj,numeric,1,1.0,9.114,1.003
+HasChildren,numeric,1,1.0,9.114,1.003
+Adults,numeric,1,1.0,9.114,1.003
+StaysInWeekNights_yj,numeric,1,1.0,9.114,1.003
+StaysInWeekendNights_sqrt,numeric,1,1.0,9.114,1.003
+ReservedRoomType (frequency),frequency,1,1.0,9.114,1.003
+MarketSegment (frequency),frequency,1,1.0,9.114,1.003
+Country (frequency),frequency,1,1.0,9.114,1.003
+Meal (frequency),frequency,1,1.0,9.114,1.003
+CustomerType (frequency),frequency,1,1.0,9.114,1.003
+ArrivalMonth (sin+cos),numeric,2,0.972,8.86,0.975
