@@ -19,7 +19,7 @@ from ui.ui_config import (  # noqa: E402
 if str(CLASSIFICATION_ROOT) not in sys.path:
     sys.path.insert(0, str(CLASSIFICATION_ROOT))
 
-from pipeline.preprocess import preprocess  # noqa: E402
+from classification.pipeline.preprocess import preprocess  # noqa: E402
 
 CLASSIFICATION_CSV = CLASSIFICATION_ROOT / "artifacts" / "csv"
 CLASSIFICATION_PNG = CLASSIFICATION_ROOT / "artifacts" / "png"
