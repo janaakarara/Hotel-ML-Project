@@ -29,12 +29,8 @@ def cv_metrics(model, X, y, cv, n_jobs=1) -> dict:
 
 
 def test_metrics(model, X, y, threshold=None):
-    """Test metrics for a fitted model.
+    """Test metrics for a fitted model."""
 
-    With ``threshold=None`` the model's own ``predict`` is used (KNN/LogReg
-    tuned wrappers apply their tuned threshold internally); otherwise the
-    given threshold is applied to the predicted probabilities.
-    """
     probability = model.predict_proba(X)[:, 1]
     if threshold is None:
         prediction = model.predict(X)

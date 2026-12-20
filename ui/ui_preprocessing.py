@@ -15,6 +15,12 @@ from ui.ui_config import (  # noqa: E402
     REGRESSION_OUT,
 )
 
+# classification's pipeline modules are imported as top-level packages (see helpers.py)
+if str(CLASSIFICATION_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLASSIFICATION_ROOT))
+
+from pipeline.preprocess import preprocess  # noqa: E402
+
 CLASSIFICATION_CSV = CLASSIFICATION_ROOT / "artifacts" / "csv"
 CLASSIFICATION_PNG = CLASSIFICATION_ROOT / "artifacts" / "png"
 CLUSTERING_OUT = CLUSTERING_DIR / "outputs"
@@ -58,53 +64,53 @@ def _after(text: str) -> None:
 @st.cache_data
 def _classification_stats():
     raw = pd.read_csv(CLASSIFICATION_ROOT / "data" / "H2.csv")
-    undefined = int(raw["DistributionChannel"].eq("Undefined").sum())
-    processed = raw.drop(
-        columns=["ReservationStatus", "ReservationStatusDate", "RequiredCarParkingSpaces"]
-    )
-    processed = processed[~processed["DistributionChannel"].eq("Undefined")]
-    binary = processed["BookingChanges"].fillna(0).ne(0).astype(int)
+    _, detail = preprocess(raw)
+    dropped = detail["dropped_columns"]
     summary = pd.DataFrame(
         [
-            ("Input rows × columns", f"{raw.shape[0]:,} × {raw.shape[1]}"),
-            ("After dropping 3 columns", f"{raw.shape[0]:,} × {processed.shape[1]}"),
-            ("Undefined DistributionChannel rows removed", f"{undefined:,}"),
-            ("Output rows × columns", f"{len(processed):,} × {processed.shape[1]}"),
+            ("Input rows × columns", f"{detail['input']['rows']:,} × {detail['input']['columns']}"),
+            (
+                f"After dropping {len(dropped)} columns",
+                f"{detail['input']['rows']:,} × {detail['input']['columns'] - len(dropped)}",
+            ),
+            (
+                "Undefined DistributionChannel rows removed",
+                f"{detail['undefined_distribution_channel_rows_removed']:,}",
+            ),
+            ("Output rows × columns", f"{detail['output']['rows']:,} × {detail['output']['columns']}"),
         ],
         columns=["Step", "Result"],
     )
-    changes = pd.DataFrame(
-        {
-            "Original BookingChanges": raw["BookingChanges"].value_counts(dropna=False).sort_index(),
-            "Binarized (0/1)": binary.value_counts().sort_index(),
-        }
-    ).fillna(0).astype(int)
-    return summary, changes
+    return summary
 
 
 def _classification() -> None:
-    pipeline_tab, rates_tab, experiments_tab = st.tabs(
+    rates_tab, experiments_tab, pipeline_tab = st.tabs(
         [
-            "1 · Pipeline steps",
-            "2 · Cancellation rates",
-            "3 · RF experiments",
+            "1 · Cancellation rates",
+            "2 · RF experiments",
+            "3 · Pipeline steps",
         ]
     )
 
     with pipeline_tab:
         st.caption(
-            "Drop the leakage/future columns (ReservationStatus, ReservationStatusDate, "
-            "RequiredCarParkingSpaces), drop DistributionChannel = Undefined rows, "
-            "binarize BookingChanges (>0 → 1). Agent/Company are treated as categories."
+            "Final pipeline (classification/config.py DROPPED_COLUMNS + "
+            "classification/pipeline/preprocess.py): drop the 7 leakage/future columns "
+            "(ReservationStatus, ReservationStatusDate, RequiredCarParkingSpaces, "
+            "AssignedRoomType, BookingChanges, DaysInWaitingList, "
+            "TotalOfSpecialRequests), then drop DistributionChannel = Undefined rows. "
+            "Agent/Company are treated as categories. There is no binarization step — "
+            "BookingChanges is dropped outright (the binarized version in tab 1 was an "
+            "earlier experiment, shown for history only)."
         )
-        summary, changes = _classification_stats()
+        summary = _classification_stats()
         st.dataframe(summary, hide_index=True)
-        st.dataframe(changes.reset_index(names="BookingChanges"), hide_index=True)
         _after(
-            "53,239 × 31 → 53,235 × 28. ReservationStatus, ReservationStatusDate and "
-            "RequiredCarParkingSpaces are gone (leakage/future), only 4 Undefined-channel "
-            "rows were removed, and BookingChanges is now binary (44,494 zeros / 8,741 ones). "
-            "Everything downstream works on this 28-column table."
+            "53,239 × 31 → 53,235 × 24. The 7 leakage/future columns above are gone, "
+            "only 4 Undefined-channel rows were removed, and nothing is binarized. "
+            "Everything downstream (the stratified split and every model) works on "
+            "this 24-column table, which still includes the IsCanceled target."
         )
 
     with rates_tab:
@@ -128,9 +134,9 @@ def _classification() -> None:
         )
         left, right = st.columns(2)
         with left:
-            _table(CLASSIFICATION_CSV / "cancellation_by_booking_changes.csv", "Original BookingChanges (capped)")
+            _table(CLASSIFICATION_CSV / "cancellation_by_booking_changes.csv", "Original BookingChanges (exploration — column dropped by the final pipeline)")
         with right:
-            _table(CLASSIFICATION_CSV / "cancellation_by_booking_changes_binary.csv", "Binarized BookingChanges")
+            _table(CLASSIFICATION_CSV / "cancellation_by_booking_changes_binary.csv", "Binarized BookingChanges (earlier experiment — not used by the final pipeline)")
         with st.expander("Other cancellation-rate tables"):
             _table(CLASSIFICATION_CSV / "cancellation_by_meal.csv", "By meal")
             _table(CLASSIFICATION_CSV / "cancellation_by_parking_spaces.csv", "By required parking spaces")
@@ -138,12 +144,7 @@ def _classification() -> None:
             _table(CLASSIFICATION_CSV / "cancellation_by_assigned_room_type.csv", "By assigned room type")
             _table(CLASSIFICATION_CSV / "canellation_by_company.csv", "By company (booking has a company or not)")
         _after(
-            "Exploration only — the dataset does not change here (the actual pipeline effects are "
-            "in tab 1). Decisions from these rates: the Undefined distribution channel (4 rows) is "
-            "dropped; BookingChanges collapses from counts (0–18) to a 0/1 flag while "
-            "PreviousCancellations stays numeric; and ADR band, Agent (224 values), Country (166), "
-            "meal, parking, segment, room type and company all show different rates, so they are "
-            "kept as features rather than dropped or binned."
+            "Exploration only — the dataset does not change here"
         )
 
     with experiments_tab:
@@ -158,10 +159,13 @@ def _classification() -> None:
             ]
         )
         _after(
-            "Dropping ReservationStatusDate removes the top feature (importance 0.207 — leakage) "
-            "and takes the RF feature set from 29 → 28; binarizing previous bookings instead "
+            "Historical experiment, on the feature set used at the time: dropping "
+            "ReservationStatusDate removes the top feature (importance 0.207 — leakage) "
+            "and takes that RF feature set from 29 → 28; binarizing previous bookings instead "
             "leaves importances virtually unchanged (top: Country, DepositType, LeadTime). "
-            "The final pipeline (tab 1) therefore drops the status/date columns."
+            "The final pipeline (tab 3) drops ReservationStatus and ReservationStatusDate as "
+            "part of its 7 leakage/future columns, and drops BookingChanges outright rather "
+            "than binarizing it."
         )
 
 

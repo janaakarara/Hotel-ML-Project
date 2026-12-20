@@ -15,7 +15,7 @@ class TorchKNNClassifier(ClassifierMixin, BaseEstimator):
         self,
         n_neighbors: int = 5,
         weights: str = "uniform",
-        p: float = 2,
+        p: float = 2,   #euqlidean
         batch_size: int = 1024,
         device: str | None = None,
     ) -> None:

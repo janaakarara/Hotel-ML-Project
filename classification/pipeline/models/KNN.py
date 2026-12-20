@@ -45,7 +45,7 @@ SAVE_FEATURE_IMPORTANCE = False  # compute permutation importance on save
 FULL_GRID = {
     "classifier__n_neighbors": [21, 31, 41, 61, 81, 101, 151],
     "classifier__weights": ["distance"],
-    "classifier__p": [1],
+    "classifier__p": [1], #manhattan
     "preprocessor__log_numeric__log__apply": [True],
     "preprocessor__transformer_weights": [
         {"target": 1.0, "categorical": 0.5},
@@ -55,7 +55,7 @@ FULL_GRID = {
         {"target": 5.0, "categorical": 0.5},
         {"target": 3.0, "categorical": 0.25},
     ],
-}  # 7 k values x 6 weight options = 42 candidates
+}  
 
 LDA_GRID = {
     "classifier__n_neighbors": [21, 41, 61, 101, 151],
@@ -64,7 +64,6 @@ LDA_GRID = {
     "preprocessor__log_numeric__log__apply": [True, False],
 }
 
-# Classifier parameters actually tuned by the grid searches above
 SEARCHED_PARAMS = tuple(
     key.removeprefix("classifier__") for key in FULL_GRID if key.startswith("classifier__")
 )

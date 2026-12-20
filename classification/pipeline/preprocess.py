@@ -10,7 +10,6 @@ from sklearn.pipeline import Pipeline
 from config import DROPPED_COLUMNS, DATA_FILE
 
 UNDEFINED_DISTRIBUTION_CHANNEL = "Undefined"
-BOOKING_CHANGES_COLUMN = "BookingChanges"
 
 
 class DropColumnsTransformer(BaseEstimator, TransformerMixin):
@@ -42,23 +41,6 @@ class DropUndefinedDistributionChannelTransformer(
         return X.loc[~mask].copy()
 
 
-class BinarizeBookingChangesTransformer(BaseEstimator, TransformerMixin):
-    def fit(self, X: pd.DataFrame, y: Any = None) -> (
-        "BinarizeBookingChangesTransformer"
-    ):
-        return self
-
-    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
-        if BOOKING_CHANGES_COLUMN not in X.columns:
-            # Already dropped upstream (it is in DROPPED_COLUMNS): nothing to binarize.
-            return X.copy()
-        result = X.copy()
-        result[BOOKING_CHANGES_COLUMN] = (
-            result[BOOKING_CHANGES_COLUMN].fillna(0).ne(0).astype("int8")
-        )
-        return result
-
-
 def build_preprocessing_pipeline() -> Pipeline:
     return Pipeline(
         steps=[
@@ -70,10 +52,6 @@ def build_preprocessing_pipeline() -> Pipeline:
                 "drop_undefined_distribution_channel",
                 DropUndefinedDistributionChannelTransformer(),
             ),
-            (
-                "binarize_booking_changes",
-                BinarizeBookingChangesTransformer(),
-            ),
         ]
     )
 
@@ -84,16 +62,13 @@ def preprocess(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
         raise TypeError("data must be a pandas DataFrame")
 
     missing = sorted(
-        (set(DROPPED_COLUMNS) | {"DistributionChannel", BOOKING_CHANGES_COLUMN})
+        (set(DROPPED_COLUMNS) | {"DistributionChannel"})
         - set(data.columns)
     )
     if missing:
         raise ValueError(f"Missing required columns: {missing}")
 
     original_rows, original_columns = data.shape
-    original_booking_changes = (
-        data[BOOKING_CHANGES_COLUMN].value_counts(dropna=False).sort_index()
-    )
     undefined_rows = int(
         data["DistributionChannel"].eq(UNDEFINED_DISTRIBUTION_CHANNEL).sum()
     )
@@ -107,17 +82,6 @@ def preprocess(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
         "output": {"rows": len(result), "columns": len(result.columns)},
         "dropped_columns": DROPPED_COLUMNS,
         "undefined_distribution_channel_rows_removed": undefined_rows,
-        "booking_changes_original_value_counts": {
-            str(k): int(v) for k, v in original_booking_changes.items()
-        },
-        "booking_changes_binarized_value_counts": {
-            int(k): int(v)
-            for k, v in (
-                result[BOOKING_CHANGES_COLUMN].value_counts().sort_index().items()
-                if BOOKING_CHANGES_COLUMN in result.columns
-                else []
-            )
-        },
         "columns_after_drops": columns_after_drop,
         "verification": {
             "dropped_columns_absent": all(
@@ -127,12 +91,6 @@ def preprocess(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
                 result["DistributionChannel"]
                 .eq(UNDEFINED_DISTRIBUTION_CHANNEL)
                 .any()
-            ),
-            "booking_changes_binary": bool(
-                BOOKING_CHANGES_COLUMN not in result.columns
-                or set(result[BOOKING_CHANGES_COLUMN].dropna().unique()).issubset(
-                    {0, 1}
-                )
             ),
         },
     }
