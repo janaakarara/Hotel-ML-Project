@@ -348,8 +348,14 @@ def _clustering() -> None:
         )
 
     with encoding_tab:
-        _images([CLUSTERING_OUT / "05_encoding_balance" / "stage5a_balance_current.png"])
-        _table(CLUSTERING_OUT / "05_encoding_balance" / "stage5a_balance_current.csv")
+        _images(
+            [
+                CLUSTERING_OUT / "05_encoding_balance" / "stage5a_balance_current.png",
+                CLUSTERING_OUT / "05_encoding_balance" / "stage5a_balance_frequency.png",
+            ]
+        )
+        _table(CLUSTERING_OUT / "05_encoding_balance" / "stage5a_balance_current.csv", "Balance: one-hot version")
+        _table(CLUSTERING_OUT / "05_encoding_balance" / "stage5a_balance_frequency.csv", "Balance: frequency version (the one used)")
         st.caption(
             "Final features fed to the models (frequency encoding, 12 columns): Adults, "
             "MarketSegment, Meal, Country, CustomerType, ReservedRoomType, LeadTime_yj, "

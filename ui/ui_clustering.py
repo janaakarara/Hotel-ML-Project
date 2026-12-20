@@ -1,3 +1,4 @@
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -82,6 +83,93 @@ SEARCH_FILES = {
 }
 
 
+EXPERIMENTS_DIR = CLUSTERING_DIR / "experiments"
+# Plots already placed elsewhere in the tabs, so "More plots" does not repeat them.
+PROFILE_PNG = "cluster_profiles.png"
+GMM_SOFT_DIR = CLUSTERING_MODELS_DIR / "gmm"
+
+
+def _show_image(path: Path, caption: str | None = None) -> None:
+    if path.exists():
+        st.image(str(path), caption=caption)
+    else:
+        st.caption(f"Missing plot: {path.name}")
+
+
+def _pretty(name: str) -> str:
+    stem = Path(name).stem
+    for prefix in ("clustering_gmm_", "clustering_", "kmeans_baseline_"):
+        if stem.startswith(prefix):
+            stem = stem[len(prefix):]
+            break
+    return stem.replace("_", " ").strip().capitalize()
+
+
+@st.cache_resource
+def _soft_module():
+    spec = importlib.util.spec_from_file_location("gmm_soft_clustering", GMM_SOFT_DIR / "soft_clustering.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@st.cache_data
+def _soft_posteriors() -> pd.DataFrame:
+    return _soft_module().load_posteriors()
+
+
+def _show_soft_clustering() -> None:
+    st.subheader("Soft clustering: cluster densities on PC1 and posterior pies")
+    posteriors_path = _outputs("gmm", "tuned") / "soft_clustering_posteriors.csv"
+    if not posteriors_path.exists():
+        _show_image(_outputs("gmm", "tuned") / "gmm_soft_clustering_pc1.png")
+        return
+    soft = _soft_module()
+    df = _soft_posteriors()
+    seed_key = "gmm_soft_seed"
+    st.session_state.setdefault(seed_key, soft.SEED)
+    if st.button("Draw 12 other real bookings", key="gmm_soft_redraw"):
+        st.session_state[seed_key] = int(np.random.default_rng().integers(1, 1_000_000))
+    picks = soft.pick_bookings(df, seed=st.session_state[seed_key])
+    fig = soft.draw(df, picks, pc1_var_pct=soft.pc1_variance_pct())
+    st.pyplot(fig)
+    import matplotlib.pyplot as plt
+    plt.close(fig)
+    pcols = [c for c in df.columns if c[0] == "p" and c[1:].isdigit()]
+    table = picks[["pc1"] + pcols].copy()
+    table.columns = ["PC1"] + [f"C{c[1:]} {soft.NAMES.get(int(c[1:]), '')}" for c in pcols]
+    with st.expander("Posterior probabilities of the 12 bookings shown"):
+        st.dataframe(table.round(3), hide_index=True)
+    st.caption(
+        f"{soft.mixed_share(df):.0f}% of all bookings have a top posterior below "
+        f"{soft.MIXED_BELOW:.0%} (mixed). A hard method like KMeans would show each circle as one colour."
+    )
+
+
+def _more_plots(algo: str) -> None:
+    """Every other saved PNG of the algorithm (both variants) that no tab shows yet."""
+    baseline_pca, tuned_pca, extra = CURVES[algo]
+    shown = {
+        ("baseline", baseline_pca), ("tuned", tuned_pca), ("tuned", extra),
+        ("baseline", PROFILE_PNG), ("tuned", PROFILE_PNG),
+        ("tuned", "gmm_soft_clustering_pc1.png"),
+    }
+    # Left over from an older run (raw-12D vs PCA-90, k=2); contradicts results.txt (k=6).
+    if algo == "agglomerative":
+        shown.add(("tuned", "tuning_curves.png"))
+    for variant in ("baseline", "tuned"):
+        files = sorted(
+            p for p in _outputs(algo, variant).glob("*.png") if (variant, p.name) not in shown
+        )
+        if not files:
+            continue
+        st.subheader(f"More plots: {variant}")
+        cols = st.columns(2)
+        for i, path in enumerate(files):
+            with cols[i % 2]:
+                _show_image(path, _pretty(path.name))
+
+
 def _load_with_clustering_src(path: str):
     # Clustering pickles reference src.* — point the top-level `src` package at
     # clustering/ for this load (regression uses the same name, handled there).
@@ -144,8 +232,8 @@ def show_clustering(model_name: str) -> None:
     algo = CLUSTERING_MODELS[model_name]
     st.title(model_name)
 
-    results_tab, curves_tab, tuning_tab, profiles_tab, test_tab = st.tabs(
-        ["Results", "Curves", "Tuning", "Profiles", "Test"]
+    results_tab, curves_tab, tuning_tab, profiles_tab, experiments_tab, test_tab = st.tabs(
+        ["Results", "Curves", "Tuning", "Profiles", "Experiments", "Test"]
     )
 
     with results_tab:
@@ -158,6 +246,8 @@ def show_clustering(model_name: str) -> None:
             "Silhouette is computed on the same fixed 10,000-row sample in the "
             "12-D frequency space for every model/variant (noise counts as its own group)."
         )
+        st.subheader("All models, all metrics")
+        _show_image(CLUSTERING_MODELS_DIR / "comparison_all_metrics.png")
 
     with curves_tab:
         baseline_pca, tuned_pca, extra = CURVES[algo]
@@ -168,6 +258,9 @@ def show_clustering(model_name: str) -> None:
         right.image(str(_outputs(algo, "tuned") / tuned_pca))
         st.subheader("How the tuned model was chosen")
         st.image(str(_outputs(algo, "tuned") / extra))
+        if algo == "gmm":
+            _show_soft_clustering()
+        _more_plots(algo)
 
     with tuning_tab:
         st.subheader("Settings")
@@ -190,6 +283,7 @@ def show_clustering(model_name: str) -> None:
             "Variant", ["baseline", "tuned"], horizontal=True,
             key=f"clus_profile_variant_{algo}",
         )
+        _show_image(_outputs(algo, variant) / PROFILE_PNG, "Cluster profiles (ADR and cancellation are shown only to describe the clusters)")
         profiles = pd.read_csv(_outputs(algo, variant) / "cluster_profiles.csv")
         if algo == "dbscan" and variant == "baseline":
             st.warning(
@@ -202,8 +296,48 @@ def show_clustering(model_name: str) -> None:
             with st.expander("Cluster descriptions"):
                 st.text(descriptions)
 
+    with experiments_tab:
+        _show_experiments()
+
     with test_tab:
         _show_test(algo)
+
+
+def _show_experiments() -> None:
+    st.caption("Experiments that compare encodings, settings and ideas across all models (not specific to this one).")
+    compare = EXPERIMENTS_DIR / "comparing_experiments" / "outputs"
+    st.subheader("Encoding comparison across all models")
+    _show_image(compare / "all_models_encoding_comparison.png")
+    winners = compare / "all_models_winners.txt"
+    if winners.exists():
+        with st.expander("Winners per model"):
+            st.text(winners.read_text(encoding="utf-8"))
+    st.subheader("Grid search")
+    for name, title in (
+        ("grid_final_comparison.png", "Final comparison"),
+        ("grid_heatmaps.png", "Heatmaps"),
+        ("grid_k_curves.png", "k curves"),
+    ):
+        _show_image(compare / "grid" / name, title)
+    grid_winners = compare / "grid" / "grid_winners.txt"
+    if grid_winners.exists():
+        with st.expander("Grid winners"):
+            st.text(grid_winners.read_text(encoding="utf-8"))
+    with st.expander("Rejected ideas (tested, not adopted)"):
+        rejected = EXPERIMENTS_DIR / "rejected_ideas"
+        for folder, name, title in (
+            ("fix_test_outputs", "fix_test_chart.png", "Fix test"),
+            ("improve_test_outputs", "improve_test_chart.png", "Improve test"),
+            ("improve_test_outputs", "profile_heatmap.png", "Profile heatmap"),
+        ):
+            _show_image(rejected / folder / name, title)
+        for folder, name in (
+            ("fix_test_outputs", "fix_test_summary.txt"),
+            ("improve_test_outputs", "improve_test_summary.txt"),
+        ):
+            summary = rejected / folder / name
+            if summary.exists():
+                st.text(summary.read_text(encoding="utf-8"))
 
 
 @st.cache_data
