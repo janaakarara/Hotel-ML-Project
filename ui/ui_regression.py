@@ -4,8 +4,10 @@ import sys
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 import streamlit as st
+from sklearn.tree._tree import NODE_DTYPE, Tree
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -50,6 +52,99 @@ VERSION_FILES = {
 }
 
 
+class _OldTree:
+    """Placeholder for a pre-1.10 sklearn Tree while unpickling.
+
+    sklearn 1.10 widened Tree: its constructor takes a 4th argument
+    (n_categories) and its nodes table gained left_cat_bitset/split_kind
+    columns, so a 1.9.1-saved tree fails with "cinit() takes exactly 4
+    positional arguments (3 given)". The placeholder just records the
+    constructor args and state so _adapt_old_tree can rebuild a real
+    1.10 Tree with the same splits/values -- no retraining needed.
+    """
+
+    def __init__(self, *args):
+        self.args = args
+
+    def __setstate__(self, state):
+        self.state = state
+
+
+def _adapt_old_tree(shim: _OldTree) -> Tree:
+    n_features = shim.args[0]
+    n_classes = np.asarray(shim.args[1])
+    n_outputs = shim.args[2]
+    if len(shim.args) > 3:
+        n_categories = np.asarray(shim.args[3])
+    else:  # 1.9.1 trees are numeric-only: no categorical features
+        n_categories = np.zeros(n_features, dtype=np.intp)
+    tree = Tree(n_features, n_classes, n_outputs, n_categories)
+    state = dict(shim.state)
+    nodes = np.zeros(state["nodes"].shape, dtype=NODE_DTYPE)
+    for field in state["nodes"].dtype.names:  # copy every old column by name
+        nodes[field] = state["nodes"][field]
+    state["nodes"] = nodes
+    tree.__setstate__(state)
+    return tree
+
+
+_TREE_ESTIMATOR_NAMES = {
+    "DecisionTreeClassifier", "DecisionTreeRegressor",
+    "ExtraTreeClassifier", "ExtraTreeRegressor",
+}
+
+
+def _fix_old_trees(obj, seen=None):
+    """Swap _OldTree placeholders in a loaded model for real 1.10 Trees.
+
+    Walks containers and sklearn/src objects only; also gives old tree
+    estimators the is_categorical_=None default 1.10 expects for
+    numeric-only trees fitted before that attribute existed.
+    """
+    if seen is None:
+        seen = set()
+    if id(obj) in seen:
+        return obj
+    seen.add(id(obj))
+    if isinstance(obj, _OldTree):
+        return _adapt_old_tree(obj)
+    if isinstance(obj, tuple):
+        return tuple(_fix_old_trees(v, seen) for v in obj)
+    if isinstance(obj, dict):
+        for key in list(obj):
+            obj[key] = _fix_old_trees(obj[key], seen)
+        return obj
+    if isinstance(obj, list):
+        for i, value in enumerate(obj):
+            obj[i] = _fix_old_trees(value, seen)
+        return obj
+    module = type(obj).__module__
+    if (module.startswith("sklearn") or module.startswith("src")) and hasattr(obj, "__dict__"):
+        for key, value in list(vars(obj).items()):
+            setattr(obj, key, _fix_old_trees(value, seen))
+        if type(obj).__name__ in _TREE_ESTIMATOR_NAMES and not hasattr(obj, "is_categorical_"):
+            obj.is_categorical_ = None
+    return obj
+
+
+def _load_adapted(path: str):
+    """joblib.load that also reads pre-1.10 sklearn trees (see _OldTree)."""
+    import joblib.numpy_pickle as joblib_pickle
+
+    original = joblib_pickle.NumpyUnpickler.find_class
+
+    def find_class(self, module, name):
+        if module == "sklearn.tree._tree" and name == "Tree":
+            return _OldTree
+        return original(self, module, name)
+
+    joblib_pickle.NumpyUnpickler.find_class = find_class
+    try:
+        return _fix_old_trees(joblib.load(path))
+    finally:
+        joblib_pickle.NumpyUnpickler.find_class = original
+
+
 def _load_with_regression_src(path: str):
     # Regression pickles reference src.* — point the top-level `src` package at
     # regression/ for this load (clustering uses the same name, handled there).
@@ -59,7 +154,7 @@ def _load_with_regression_src(path: str):
     # regular `src` package would shadow clustering's namespace `src`.
     sys.path = [p for p in sys.path if p not in (str(REGRESSION_DIR), str(CLUSTERING_DIR))]
     sys.path.insert(0, str(REGRESSION_DIR))
-    return joblib.load(path)
+    return _load_adapted(path)
 
 
 @st.cache_resource
