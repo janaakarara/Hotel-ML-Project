@@ -1,0 +1,5 @@
+settings,cv_MAE,cv_MAE_std,train_MAE,cv_RMSE,cv_R2,rank
+"{'batchnorm': True, 'beta': 0.1, 'dropout': 0.1, 'hidden_layer_sizes': (256, 128), 'loss': 'smooth_l1', 'target_transform': 'log_standard', 'weight_decay': 0.0001}",8.894135787917321,0.13227865213569465,6.734827531469117,15.324449567416966,0.8499081740620242,3
+"{'batchnorm': True, 'beta': 0.1, 'dropout': 0.1, 'hidden_layer_sizes': (256, 128, 64), 'loss': 'smooth_l1', 'target_transform': 'log_standard', 'weight_decay': 0.0001}",8.74701708268733,0.06249740244854461,6.325859810151278,15.121546694499543,0.8539190482812996,2
+"{'batchnorm': True, 'beta': 0.1, 'dropout': 0.2, 'hidden_layer_sizes': (256, 128), 'loss': 'smooth_l1', 'target_transform': 'log_standard', 'weight_decay': 0.0001}",8.939328815127912,0.097534326881274,7.120403530405838,15.359161479930847,0.8492636168632712,4
+"{'batchnorm': True, 'beta': 0.1, 'dropout': 0.2, 'hidden_layer_sizes': (256, 128, 64), 'loss': 'smooth_l1', 'target_transform': 'log_standard', 'weight_decay': 0.0001}",8.74521981108199,0.13600443988014438,6.773200756430439,15.00350736428931,0.856138916152583,1

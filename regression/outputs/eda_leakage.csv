@@ -1,0 +1,6 @@
+,mean ADR if true,mean ADR if false
+RequiredCarParkingSpaces > 0,122.5,110.8
+TotalOfSpecialRequests > 0,116.0,106.2
+BookingChanges > 0,110.6,111.3
+AssignedRoomType differs from ReservedRoomType,101.3,112.4
+ReservationStatus is not Check-Out,117.1,108.6

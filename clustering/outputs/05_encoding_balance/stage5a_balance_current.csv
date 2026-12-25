@@ -1,0 +1,12 @@
+group,kind,n_columns,variance,top_category_pct,share_pct,vs_fair_share,flag
+Adults,numeric,1,1.0,,15.237,1.676,
+HasChildren,numeric,1,1.0,,15.237,1.676,
+LeadTime_yj,numeric,1,1.0,,15.237,1.676,
+StaysInWeekNights_yj,numeric,1,1.0,,15.237,1.676,
+StaysInWeekendNights_sqrt,numeric,1,1.0,,15.237,1.676,
+ArrivalMonth (sin+cos),numeric,2,0.972,,14.812,1.629,
+Country (one-hot),one-hot,4,0.182,17.804,2.767,0.304,
+MarketSegment (one-hot),one-hot,6,0.134,32.796,2.043,0.225,
+ReservedRoomType (one-hot),one-hot,6,0.112,35.633,1.71,0.188,
+Meal (one-hot),one-hot,3,0.093,38.59,1.412,0.155,
+CustomerType (one-hot),one-hot,3,0.07,41.826,1.071,0.118,

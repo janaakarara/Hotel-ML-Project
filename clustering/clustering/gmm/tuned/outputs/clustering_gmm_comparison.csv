@@ -1,0 +1,2 @@
+configuration,feature_space,model_dims,n_components,covariance_type,reg_covar,n_init,n_free_parameters,silhouette,davies_bouldin,calinski_harabasz,bic_model_space,mean_max_posterior,mean_normalised_entropy,max_condition_number,min_cluster_share_pct,max_cluster_share_pct,training_time_sec
+tuned,frequency_12d,12,5,spherical,0.0001,20,69,0.1638,1.8141,6987.09,1617120.07,0.9469,0.0899,1.0,8.91,42.1,12.333

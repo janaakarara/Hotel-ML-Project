@@ -1,0 +1,63 @@
+{
+  "best_params": {
+    "n_neighbors": 81,
+    "weights": "distance",
+    "p": 1,
+    "log_transform": true,
+    "feature_weights": {
+      "target": 5.0,
+      "categorical": 0.5
+    },
+    "lda": false,
+    "threshold": 0.43434343434343436
+  },
+  "search_space": {
+    "classifier__n_neighbors": [
+      21,
+      31,
+      41,
+      61,
+      81,
+      101,
+      151
+    ],
+    "classifier__weights": [
+      "distance"
+    ],
+    "classifier__p": [
+      1
+    ],
+    "preprocessor__log_numeric__log__apply": [
+      true
+    ],
+    "preprocessor__transformer_weights": [
+      {
+        "target": 1.0,
+        "categorical": 0.5
+      },
+      {
+        "target": 2.0,
+        "categorical": 0.5
+      },
+      {
+        "target": 3.0,
+        "categorical": 0.5
+      },
+      {
+        "target": 4.0,
+        "categorical": 0.5
+      },
+      {
+        "target": 5.0,
+        "categorical": 0.5
+      },
+      {
+        "target": 3.0,
+        "categorical": 0.25
+      }
+    ]
+  },
+  "scoring": "pr_auc",
+  "cv_folds": 5,
+  "random_state": 42
+}

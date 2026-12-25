@@ -1,0 +1,5 @@
+settings,cv_MAE,cv_MAE_std,train_MAE,cv_RMSE,cv_R2,rank
+"{'classifier_estimators': 200, 'learning_rate': 0.05, 'max_depth': 6, 'n_tiers': 3, 'regressor_estimators': 300}",9.759449652257175,0.11625092054291929,8.780203285134949,15.69365995120425,0.842617242080013,4
+"{'classifier_estimators': 200, 'learning_rate': 0.05, 'max_depth': 8, 'n_tiers': 3, 'regressor_estimators': 300}",8.688664816685696,0.10873282160673349,6.694590334285475,14.696781750391938,0.8619595412442346,2
+"{'classifier_estimators': 200, 'learning_rate': 0.1, 'max_depth': 6, 'n_tiers': 3, 'regressor_estimators': 300}",8.800027194286695,0.12748147321993136,7.195046095424802,14.80874146916474,0.8598373661790271,3
+"{'classifier_estimators': 200, 'learning_rate': 0.1, 'max_depth': 8, 'n_tiers': 3, 'regressor_estimators': 300}",8.053333855434529,0.09693528087353913,4.988264601305665,14.169958226523391,0.8716628703060826,1
